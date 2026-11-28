@@ -41,6 +41,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
     resources: [AyuGramBeforeMediaResource],
     mediaCapture: AyuMessageMediaCapture,
     accountID: Int64,
+    senderName: String?,
     editDate: Int32
 ) {
     let settingsStore = try? AyuGramRuntime.makeSettingsStore(accountID: accountID)
@@ -56,6 +57,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
                 message: message,
                 mediaCapture: mediaCapture,
                 accountID: accountID,
+                senderName: senderName,
                 editDate: editDate
             )
         }.startStandalone()
@@ -185,6 +187,19 @@ new_capture = r'''case let .EditMessage(id, message):
                         }
                     }
 
+                    let senderName: String? = {
+                        guard let author = previousMessage.author else { return nil }
+                        if let user = author as? TelegramUser {
+                            let parts = [user.firstName, user.lastName].compactMap { $0 }.filter { !$0.isEmpty }
+                            return parts.isEmpty ? nil : parts.joined(separator: " ")
+                        } else if let channel = author as? TelegramChannel {
+                            return channel.title
+                        } else if let group = author as? TelegramGroup {
+                            return group.title
+                        }
+                        return nil
+                    }()
+
                     let editDate = max(
                         editedAttribute.date,
                         previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
@@ -197,6 +212,7 @@ new_capture = r'''case let .EditMessage(id, message):
                             resources: mediaResources,
                             mediaCapture: mediaCapture,
                             accountID: accountPeerId.toInt64(),
+                            senderName: senderName,
                             editDate: editDate
                         )
                     } else {
@@ -206,6 +222,7 @@ new_capture = r'''case let .EditMessage(id, message):
                             message: previousMessage,
                             mediaCapture: mediaCapture,
                             accountID: accountPeerId.toInt64(),
+                            senderName: senderName,
                             editDate: editDate
                         )
                     }
@@ -237,6 +254,8 @@ helper_source = verified[model_start:helper_end]
 for required in (
     "reference: MediaResourceReference",
     "contentType: MediaResourceUserContentType",
+    "senderName: String?",
+    "senderName: senderName",
     "TelegramCloudMediaResourceFetchInfo(",
     "reference: value.reference",
     "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
@@ -261,6 +280,8 @@ for required in (
     "file.isVideo",
     "ayuGramCaptureEditedMessageAfterMediaFetch(",
     "AyuGramCaptureService.captureEdited(",
+    "senderName: {",
+    "senderName: senderName",
     "message: previousMessage",
     "editDate: editDate",
 ):
@@ -268,6 +289,8 @@ for required in (
         raise SystemExit(f"Before edit hook verification missing: {required}")
 if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 2:
     raise SystemExit("Expected one preferred photo resource and one video resource branch")
+if final_block.count("senderName: senderName") != 2:
+    raise SystemExit("Pre-edit sender name must reach both asynchronous and immediate history paths")
 if "completedResourcePath(" in final_block or "fileExists(atPath:" in final_block:
     raise SystemExit("Before still incorrectly requires media to be cached before the edit")
 if "mediaBox.fetchedResource" in final_block:
@@ -279,6 +302,7 @@ if verified.count("private struct AyuGramBeforeMediaResource") != 1:
 
 print("PASS: Before keeps the original Telegram MediaReference for photo/video resources.")
 print("PASS: MediaBox fetch supplies Telegram's cloud reference info and content type.")
+print("PASS: pre-edit sender metadata is preserved by both immediate and asynchronous capture paths.")
 print("PASS: fetch runs outside the edit transaction; the pre-edit Message is retained.")
 print("PASS: the edit snapshot is appended in a fresh Postbox transaction after fetch completion.")
 print("PASS: deleted-message capture and Manual Save code are not changed.")
