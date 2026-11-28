@@ -1538,7 +1538,7 @@ for marker in required:
 retention_body = source.split("private static func appendInDatabase(", 1)[1].split("private static func receivedMessages(", 1)[0]
 if retention_body.count("WHERE user_id=? AND is_deleted=0 AND fake_id NOT IN (") != 2:
     raise SystemExit("Deleted-message retention regression: both media pruning and row trimming must exclude is_deleted=1")
-if "ON history(user_id, fake_id DESC)\\n                WHERE is_deleted=0" not in source:
+if "ON history(user_id, fake_id DESC)\n                WHERE is_deleted=0" not in source:
     raise SystemExit("Edited-history retention must use the partial account index")
 for clear_api in (
     "public static func clearDeleted(",
