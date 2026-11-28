@@ -39,6 +39,12 @@ for marker in (
     "if let previousMessage = transaction.getMessage(id)",
     "senderName: {",
     "senderName: senderName",
+    "guard let author = previousMessage.author else { return nil }",
+    "author as? TelegramUser",
+    "author as? TelegramChannel",
+    "author as? TelegramGroup",
+    "return channel.title",
+    "return group.title",
     "var mediaResources: [AyuGramBeforeMediaResource] = []",
     "image.representations.sorted(by:",
     "}).first",
@@ -151,6 +157,7 @@ require('AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "ki
 require("AyuGramBeforeMediaResource" not in delete,
         "Before-only resource selection must not alter DeleteMessages")
 
+print("PASS: Before preserves the old author's display name for users, groups and channels.")
 print("PASS: Before selects the pre-edit photo/video even when not cached locally.")
 print("PASS: MediaBox receives Telegram's original media reference and content type.")
 print("PASS: fetch runs outside the update transaction and persists the old snapshot afterward.")
