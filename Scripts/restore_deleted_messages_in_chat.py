@@ -1454,6 +1454,71 @@ if "AyuGram load-by-id receive cache" not in load_messages_text:
 LOAD_MESSAGES.write_text(load_messages_text, encoding="utf-8")
 print("Verified load-by-ID receive-cache insertion after the Postbox AddMessages write.")
 
+# Telegram also issues UpdateMinAvailableMessage range purges independently of
+# DeleteMessages. Split that broad purge around IDs already archived as deleted in
+# SQLite, while retaining the usual resource cleanup for every other row.
+old_min_available_range = """                var resourceIds: [MediaResourceId] = []
+                transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
+                    addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+                })
+"""
+new_min_available_range = """                let ayuRetainedDeletedMessageIDs: [Int32]
+                if (try? AyuGramRuntime.makeSettingsStore(accountID: accountPeerId.toInt64()))?.settings.saveDeletedMessages != false {
+                    ayuRetainedDeletedMessageIDs = AyuGramPostboxHistoryStore.deletedMessageIDs(
+                        transaction: transaction,
+                        userID: accountPeerId.toInt64(),
+                        dialogID: id.peerId.toInt64(),
+                        throughMessageID: id.id
+                    )
+                } else {
+                    ayuRetainedDeletedMessageIDs = []
+                }
+
+                var resourceIds: [MediaResourceId] = []
+                let deleteAvailableRange: (Int32, Int32) -> Void = { lowerBound, upperBound in
+                    guard lowerBound <= upperBound else {
+                        return
+                    }
+                    transaction.deleteMessagesInRange(
+                        peerId: id.peerId,
+                        namespace: id.namespace,
+                        minId: lowerBound,
+                        maxId: upperBound,
+                        forEachMedia: { media in
+                            addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
+                        }
+                    )
+                }
+
+                var nextMinimumId: Int32 = 1
+                var reachedRangeEnd = false
+                for retainedID in ayuRetainedDeletedMessageIDs {
+                    guard retainedID >= nextMinimumId else {
+                        continue
+                    }
+                    if nextMinimumId < retainedID {
+                        deleteAvailableRange(nextMinimumId, retainedID - 1)
+                    }
+                    if retainedID >= id.id {
+                        reachedRangeEnd = true
+                        break
+                    }
+                    nextMinimumId = retainedID + 1
+                }
+                if !reachedRangeEnd && nextMinimumId <= id.id {
+                    deleteAvailableRange(nextMinimumId, id.id)
+                }
+                AyuGramCaptureService.recordDeletedRouteDiagnostic(
+                    "min-available-range-preserve",
+                    received: ayuRetainedDeletedMessageIDs.count,
+                    retained: ayuRetainedDeletedMessageIDs.count
+                )
+"""
+if "AyuGramPostboxHistoryStore.deletedMessageIDs(" not in state_text:
+    state_text = replace_once(state_text, old_min_available_range, new_min_available_range, "UpdateMinAvailableMessage selective range deletion")
+elif "deleteAvailableRange(nextMinimumId, retainedID - 1)" not in state_text:
+    raise SystemExit("UpdateMinAvailableMessage range handler is only partially installed")
+
 STATE.write_text(state_text, encoding="utf-8")
 print(
     "Verified received-message cache imports and loaders: "
@@ -1780,6 +1845,14 @@ assert "?.settings.saveDeletedMessages != false" in delete_check
 assert "?.settings.saveDeletedMessages != false" in state_check
 assert "let idsToDelete = ids.filter { !ayuRetainedDeletedMessageIds.contains($0) }" in delete_check
 assert "preserveDeletedMessagesInChat: true" in state_check
+min_available_start = state_check.index("case let .UpdateMinAvailableMessage(id):")
+min_available_end = state_check.index("case let .UpdatePeerChatInclusion", min_available_start)
+min_available_block = state_check[min_available_start:min_available_end]
+assert "AyuGramPostboxHistoryStore.deletedMessageIDs(" in min_available_block, "UpdateMinAvailableMessage must consult durable deleted History"
+assert "deleteAvailableRange(nextMinimumId, retainedID - 1)" in min_available_block
+assert "deleteAvailableRange(nextMinimumId, id.id)" in min_available_block
+assert "transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id" not in min_available_block, "Unfiltered range purge must not delete AyuGram tombstones"
+assert '"min-available-range-preserve"' in min_available_block
 peer_handler = state_check.split("public func _internal_applyAyuGramServerDeleteMessages(", 1)[1].split(chr(10) + "}", 1)[0]
 assert "let resolvedMessageIds = Set(ids.compactMap { transaction.getMessage($0)?.id })" in peer_handler, "Peer deletion must snapshot rows present before Telegram deletion"
 assert "ayuAccountID: accountID" in peer_handler, "Direct peer-ID deletes must pass the active account into TelegramCore capture"
