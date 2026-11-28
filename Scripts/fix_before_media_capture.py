@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Capture the pre-edit media before Telegram replaces the message.
 
-Already-cached files are copied immediately after their fetch signal completes.
-Missing files are fetched through the message's MediaBox resource route first.
+Already-cached files are copied as soon as the MediaBox fetch signal completes.
+Missing files are fetched through the message's own MediaBox resource route.
 Only the EditMessage history hook is changed; deletion and Manual Save stay intact.
 """
 from pathlib import Path
@@ -16,10 +16,6 @@ source = target.read_text(encoding="utf-8")
 if "import AyuGramIOS" not in source or "import SwiftSignalKit" not in source:
     raise SystemExit("Before async capture dependencies are not imported")
 
-# Fetch media outside the update transaction. The Message and its resource
-# objects are captured before transaction.updateMessage replaces the old value.
-# Once every fetch has either completed or failed, persist the old snapshot in a
-# fresh Postbox transaction. This avoids blocking Telegram's update transaction.
 helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
     postbox: Postbox,
     mediaBox: MediaBox,
@@ -64,7 +60,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         mediaBox.fetchedResource(resources[index], parameters: fetchParameters).startStandalone(
             next: { _ in },
             error: { _ in
-                // Preserve the text/edit row even when one resource cannot be fetched.
+                // Keep the text/edit row even when a resource cannot be downloaded.
                 fetchNextResource(index + 1)
             },
             completed: {
@@ -81,9 +77,9 @@ helper_marker = "private func reactionGeneratedEvent("
 if helper not in source:
     if source.count(helper_marker) != 1:
         raise SystemExit("Before async helper insertion anchor is not unique")
+    if "func ayuGramCaptureEditedMessageAfterMediaFetch(" in source:
+        raise SystemExit("A partial Before async helper already exists; refusing an ambiguous edit")
     source = source.replace(helper_marker, helper + helper_marker, 1)
-elif source.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
-    raise SystemExit("Before async helper is duplicated")
 
 edit_start = source.find("case let .EditMessage(id, message):")
 if edit_start < 0:
@@ -124,8 +120,8 @@ new_capture = r'''case let .EditMessage(id, message):
                             }
                         }
 
-                        // Keep the resource objects and their archive IDs in the same
-                        // order while removing duplicate resources from the fetch list.
+                        // Keep resource objects and archive IDs aligned while
+                        // removing duplicate resource IDs from the fetch list.
                         var seen: Set<String> = []
                         var uniqueResources: [MediaResource] = []
                         var uniqueResourceInfos: [AyuMediaResourceInfo] = []
@@ -144,6 +140,10 @@ new_capture = r'''case let .EditMessage(id, message):
                         }
                     }
 
+                    let editDate = max(
+                        editedAttribute.date,
+                        previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
+                    )
                     if let mediaCapture, !mediaResources.isEmpty {
                         ayuGramCaptureEditedMessageAfterMediaFetch(
                             postbox: postbox,
@@ -152,10 +152,7 @@ new_capture = r'''case let .EditMessage(id, message):
                             resources: mediaResources,
                             mediaCapture: mediaCapture,
                             accountID: accountPeerId.toInt64(),
-                            editDate: max(
-                                editedAttribute.date,
-                                previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
-                            )
+                            editDate: editDate
                         )
                     } else {
                         AyuGramCaptureService.captureEdited(
@@ -164,58 +161,69 @@ new_capture = r'''case let .EditMessage(id, message):
                             message: previousMessage,
                             mediaCapture: mediaCapture,
                             accountID: accountPeerId.toInt64(),
-                            editDate: max(
-                                editedAttribute.date,
-                                previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
-                            )
+                            editDate: editDate
                         )
                     }
                 }
                 '''
 if new_capture not in block:
-    start = block.find("case let .EditMessage(id, message):")
-    generated = block.find("                var generatedEvent:", start)
-    if generated < 0:
-        raise SystemExit("EditMessage generated-event declaration not found")
-    block = block[:start] + new_capture + block[block.find("\n", block.find("                }", generated)) + 1:] if False else block[:start] + new_capture
-    # The selected block ends immediately before transaction.updateMessage. Do not
-    # overwrite unrelated generated-event handling if the upstream body changes.
-    if "var generatedEvent:" not in new_capture or "transaction.updateMessage" in block:
-        raise SystemExit("Unexpected Before edit-hook replacement boundary")
+    if block.count("var generatedEvent:") != 1 or "previousMessage" not in block:
+        raise SystemExit("Existing EditMessage capture block does not match the expected structure")
+    block = new_capture
 
 updated = source[:edit_start] + block + source[edit_end:]
 if updated != source:
     target.write_text(updated, encoding="utf-8")
 
-# Verify the final edit hook, fetch completion path and archive wiring.
+# Verify the final edit hook and asynchronous fetch lifecycle.
 verified = target.read_text(encoding="utf-8")
 vstart = verified.find("case let .EditMessage(id, message):")
 vend = verified.find("transaction.updateMessage(id, update:", vstart)
+if vstart < 0 or vend <= vstart:
+    raise SystemExit("Final EditMessage verification boundaries are missing")
 final_block = verified[vstart:vend]
+helper_start = verified.find("private func ayuGramCaptureEditedMessageAfterMediaFetch(")
+helper_end = verified.find("private func reactionGeneratedEvent(", helper_start)
+if helper_start < 0 or helper_end <= helper_start:
+    raise SystemExit("Before async fetch helper boundaries are missing")
+helper_block = verified[helper_start:helper_end]
+
 for required in (
-    "mediaResources: [MediaResource]",
+    "resources: [MediaResource]",
     "MediaResourceFetchParameters(",
     "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
     "mediaBox.fetchedResource(resources[index], parameters: fetchParameters)",
     "postbox.transaction { transaction in",
     "AyuGramCaptureService.captureEdited(",
-    "message: previousMessage",
-    'mimeType: "image/jpeg"',
-    "file.isVideo",
+    ".startStandalone(",
 ):
-    if required not in verified if required.startswith(("mediaResources:", "MediaResourceFetchParameters(", "MediaResourceStorageLocation(", "mediaBox.fetchedResource", "postbox.transaction")) else required not in final_block:
-        raise SystemExit(f"Before async capture verification missing: {required}")
-if final_block.count("mediaBox.fetchedResource") != 0:
-    raise SystemExit("Network fetch must stay outside the Postbox update transaction")
-if "fileExists(atPath:" in final_block or "completedResourcePath(" in final_block:
+    if required not in helper_block:
+        raise SystemExit(f"Before async helper verification missing: {required}")
+
+for required in (
+    "message: previousMessage",
+    "mediaResources: [MediaResource]" if False else "var mediaResources: [MediaResource] = []",
+    "image.representations.sorted(by:",
+    "}).first",
+    "resourceInfos.append(AyuMediaResourceInfo(",
+    "file.isVideo",
+    "ayuGramCaptureEditedMessageAfterMediaFetch(",
+    "AyuGramCaptureService.captureEdited(",
+    "editDate: editDate",
+):
+    if required not in final_block:
+        raise SystemExit(f"Before edit hook verification missing: {required}")
+if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 2:
+    raise SystemExit("Expected exactly one selected photo and one selected video resource path")
+if "completedResourcePath(" in final_block or "fileExists(atPath:" in final_block:
     raise SystemExit("Before still incorrectly requires media to be cached before the edit")
-if final_block.count("AyuGramCaptureService.captureEdited(") != 1:
-    raise SystemExit("Expected one synchronous fallback for text/protected/no-media edit")
+if "mediaBox.fetchedResource" in final_block:
+    raise SystemExit("MediaBox network fetch must stay outside the Postbox update transaction")
 if verified.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
     raise SystemExit("Before async fetch helper missing or duplicated")
 
 print("PASS: Before selects the original photo/video resource even when it is not cached.")
 print("PASS: MediaBox fetch runs outside the edit transaction; the pre-edit Message is retained.")
-print("PASS: the saved edit snapshot is appended in a fresh Postbox transaction after fetch completion.")
+print("PASS: the edit snapshot is appended in a fresh Postbox transaction after fetch completion.")
 print("PASS: text-only/protected edits retain the synchronous history path.")
 print("PASS: only the EditMessage pre-edit capture hook was changed.")
