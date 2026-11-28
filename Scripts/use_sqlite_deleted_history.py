@@ -1676,6 +1676,8 @@ def verify_deleted_history_retention_sql():
             CREATE INDEX history_edit_retention_lookup
             ON history(user_id, fake_id DESC)
             WHERE is_deleted=0;
+            CREATE INDEX history_deleted_peer_range_lookup
+            ON history(user_id, dialog_id, is_deleted, message_id);
         """)
         edited_rows = 5205
         deleted_rows = 5205
