@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Replace AyuGram's Postbox-preferences history cache with an account-scoped SQLCipher/SQLite store."""
+import re
 import sqlite3
 from pathlib import Path
 
@@ -1616,6 +1617,10 @@ def verify_deleted_history_retention_sql():
     # Execute the exact pruning statements emitted into AyuGramPostboxHistoryStore.swift.
     select_sql = extract_swift_sql(retention_body, "let paths = try prepare(database,")
     delete_sql = extract_swift_sql(retention_body, "let trim = try prepare(database,")
+    maximum_entries_match = re.search(r"private static let maximumEntries = (\\d+)", source)
+    if maximum_entries_match is None:
+        raise SystemExit("Could not read the edited-history limit from the generated Swift store")
+    maximumEntries = int(maximum_entries_match.group(1))
     database = sqlite3.connect(":memory:")
     try:
         database.executescript("""
