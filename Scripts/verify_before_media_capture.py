@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Verify the production Before capture path without changing delete or Manual Save."""
+"""Verify Before media capture, async fetch and regression isolation."""
 
 from pathlib import Path
 
 root = Path("telegram-ios") if Path("telegram-ios").is_dir() else Path(".")
-
 state_path = root / "submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift"
 archive_path = root / "submodules/AyuGramIOS/Sources/AyuGramMediaArchive.swift"
 capture_path = root / "submodules/AyuGramIOS/Sources/AyuGramCaptureService.swift"
@@ -29,29 +28,57 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit(f"Before verification failed: {message}")
 
 
-# The snapshot must be taken from the pre-edit Message before Telegram replaces it.
+# The old Postbox Message and its typed MediaResource objects are captured before
+# Telegram's update transaction replaces the media.
 edit_start = state.find("case let .EditMessage(id, message):")
 edit_end = state.find("transaction.updateMessage(id, update:", edit_start)
 require(edit_start >= 0 and edit_end > edit_start, "pre-edit update handler boundaries")
 edit_block = state[edit_start:edit_end]
 
 for marker in (
-    'pathExtension: "jpg"',
-    "FileManager.default.fileExists(atPath: path)",
-    "beforeFilePathExtension",
-    'case "video/mp4":',
-    'return "mp4"',
-    'case "video/quicktime":',
-    'return "mov"',
+    "if let previousMessage = transaction.getMessage(id)",
+    "var mediaResources: [MediaResource] = []",
+    "image.representations.sorted(by:",
+    "}).first",
+    "resourceInfos.append(AyuMediaResourceInfo(",
+    "file.isVideo",
+    "zip(resourceInfos, mediaResources)",
+    "ayuGramCaptureEditedMessageAfterMediaFetch(",
     "AyuGramCaptureService.captureEdited(",
     "message: previousMessage",
-    "editDate: max(",
+    "editDate: editDate",
 ):
-    require(marker in edit_block, f"pre-edit image/video capture marker {marker!r}")
-require(edit_block.count("resources.append(AyuMediaResourceInfo(") == 2,
-        "exactly one selected image and one selected video resource path")
+    require(marker in edit_block, f"pre-edit capture marker {marker!r}")
+require(edit_block.count("resourceInfos.append(AyuMediaResourceInfo(") == 2,
+        "one preferred photo resource and one video resource branch")
+require("completedResourcePath(" not in edit_block and "fileExists(atPath:" not in edit_block,
+        "uncached originals must not be discarded before fetch")
+require("mediaBox.fetchedResource" not in edit_block,
+        "network fetch must not run inside the Postbox update transaction")
 
-# Confirm the archive uses the same MIME-to-extension mapping as Before.
+# The asynchronous helper must fetch from the resource's actual message location,
+# then write the old snapshot in a new Postbox transaction after success/failure.
+helper_start = state.find("private func ayuGramCaptureEditedMessageAfterMediaFetch(")
+helper_end = state.find("private func reactionGeneratedEvent(", helper_start)
+require(helper_start >= 0 and helper_end > helper_start, "async helper boundaries")
+helper = state[helper_start:helper_end]
+for marker in (
+    "resources: [MediaResource]",
+    "MediaResourceFetchParameters(",
+    "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
+    "contentType: 0",
+    "mediaBox.fetchedResource(resources[index], parameters: fetchParameters)",
+    "error: { _ in",
+    "completed: {",
+    "postbox.transaction { transaction in",
+    "AyuGramCaptureService.captureEdited(",
+    ".startStandalone(",
+):
+    require(marker in helper, f"async fetch marker {marker!r}")
+require("saveMessagesHistory == true" in helper, "disabled edit history must not trigger media downloads")
+require("fetchNextResource(index + 1)" in helper, "fetch failures must not block saving the text/edit row")
+
+# Confirm the archive's MIME-to-extension map agrees with Before's resources.
 extension_start = archive.find("private static func pathExtension(for mimeType: String?)")
 require(extension_start >= 0, "media archive extension helper")
 extension_helper = archive[extension_start:]
@@ -62,17 +89,11 @@ for marker in (
 ):
     require(marker in extension_helper, f"archive extension mapping {marker!r}")
 
-# Edited snapshots must be persisted with a unique media directory and be retrievable
-# newest-first. The UI deliberately skips rows whose archived file is absent.
-edited_capture_start = capture.find("public static func captureEdited(")
-require(edited_capture_start >= 0, "captureEdited implementation")
-edited_capture = capture[edited_capture_start:]
-for marker in (
-    'revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"',
-    "AyuGramPostboxHistoryStore.appendEdited(transaction: transaction, messages: [snapshot])",
-):
-    require(marker in capture, f"edited snapshot persistence marker {marker!r}")
-
+# Edited snapshots are kept independently and queried newest-first for Before.
+require('revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"' in capture,
+        "each Before snapshot needs its own immutable media directory")
+require("AyuGramPostboxHistoryStore.appendEdited(transaction: transaction, messages: [snapshot])" in capture,
+        "edited snapshots must reach Postbox history")
 revisions_start = store.find("public static func revisions(")
 revisions_end = store.find("public static func appendDeleted", revisions_start)
 require(revisions_start >= 0 and revisions_end > revisions_start, "revisions query boundaries")
@@ -86,9 +107,9 @@ for marker in (
 ):
     require(marker in revisions, f"revision ordering/filter {marker!r}")
 
-# Both message-menu and media-gallery Before actions must select an existing archive.
+# Both Before entry points must select an existing media file from saved revisions.
 require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
-        "exactly two guarded Before entry points")
+        "exactly two Before entry points")
 for marker in (
     "savedRevisions.first(where: { revision in",
     "values.first(where: { revision in",
@@ -96,17 +117,18 @@ for marker in (
     "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: path))",
     "limit: 500",
 ):
-    require(marker in menu, f"Before UI selection marker {marker!r}")
-require(menu.count("limit: 500") >= 2, "both Before entry points inspect sufficient revision history")
+    require(marker in menu, f"Before UI media lookup {marker!r}")
+require(menu.count("limit: 500") >= 2, "both Before entry points must inspect enough revisions")
 
-# Regression guards: this script must not wire Before into deletion or Manual Save.
-require("beforeFilePathExtension" not in delete, "Before-only video selector leaked into DeleteMessages")
+# Regression guards: Before must remain separate from delete and Manual Save paths.
 require("_internal_captureDeletedMessages(" in delete, "deleted-message capture route remains")
-require("public static func captureDeleted" in capture, "deleted-message capture service remains")
+require("public static func captureDeleted(" in capture, "deleted-message capture service remains")
 require('AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "king")' in capture,
         "Manual Save remains routed to saved/king")
+require("beforeFilePathExtension" not in delete, "Before-only code leaked into DeleteMessages")
 
-print("PASS: Before captures the pre-edit image/video using the archive's exact MediaBox extensions.")
-print("PASS: edited revisions are stored independently and selected newest-first only when the file exists.")
-print("PASS: both Before entry points resolve the same persisted pre-edit media.")
+print("PASS: Before selects the pre-edit photo/video even when it is not cached locally.")
+print("PASS: MediaBox fetch is asynchronous and scoped to the original Telegram message.")
+print("PASS: the pre-edit snapshot is persisted after fetch in a separate Postbox transaction.")
+print("PASS: both Before UI entry points resolve an existing saved media file.")
 print("PASS: deleted-message capture and Manual Save saved/king routes remain intact.")
