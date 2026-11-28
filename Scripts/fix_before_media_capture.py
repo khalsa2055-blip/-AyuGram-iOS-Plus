@@ -202,7 +202,7 @@ for required in (
 
 for required in (
     "message: previousMessage",
-    "mediaResources: [MediaResource]" if False else "var mediaResources: [MediaResource] = []",
+    "var mediaResources: [MediaResource] = []",
     "image.representations.sorted(by:",
     "}).first",
     "resourceInfos.append(AyuMediaResourceInfo(",
