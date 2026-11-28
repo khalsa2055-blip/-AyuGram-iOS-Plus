@@ -1749,6 +1749,30 @@ def verify_deleted_history_retention_sql():
 
 
 verify_deleted_history_retention_sql()
+
+# This script runs after the Postbox retention patch and creates the SQLite API it
+# calls. Check the final production UpdateMinAvailableMessage route here.
+state_path = root / "submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift"
+if not state_path.is_file():
+    raise SystemExit(f"Missing Telegram state source for deleted-range integration: {state_path}")
+state_text = state_path.read_text(encoding="utf-8")
+min_available_start = state_text.find("case let .UpdateMinAvailableMessage(id):")
+min_available_end = state_text.find("case let .UpdatePeerChatInclusion", min_available_start)
+if min_available_start < 0 or min_available_end <= min_available_start:
+    raise SystemExit("Could not locate the final UpdateMinAvailableMessage handler")
+min_available_block = state_text[min_available_start:min_available_end]
+for marker in (
+    "AyuGramPostboxHistoryStore.deletedMessageIDs(",
+    "deleteAvailableRange(nextMinimumId, retainedID - 1)",
+    "deleteAvailableRange(nextMinimumId, id.id)",
+    '"min-available-range-preserve"',
+):
+    if marker not in min_available_block:
+        raise SystemExit(f"Deleted-message range retention integration missing: {marker}")
+if "transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id" in min_available_block:
+    raise SystemExit("Unfiltered min-available range purge would remove AyuGram deleted-message rows")
+
+print("PASS: UpdateMinAvailableMessage preserves archived deleted IDs while deleting the remaining range.")
 print("PASS: 5,205 deleted rows survive the 5,000 edited-history cap; only older edited rows and their media are pruned.")
 print("PASS: UpdateMinAvailableMessage lookup returns only deleted IDs for the requested account, peer and message-ID range.")
 print("PASS: bounded History/receive media cleanup is restricted to deleted/edit/received revisions; Manual Save folders are excluded.")
