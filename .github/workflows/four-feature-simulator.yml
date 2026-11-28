@@ -273,6 +273,8 @@ jobs:
           # intentionally carries the portable model; these passes add sender
           # and deletion-time metadata consumed by the media archive.
           python3 ../Scripts/harden_ayugram_history.py
+          # Targeted Before fix: choose one completed image rendition only.
+          python3 ../Scripts/fix_before_media_capture.py
           python3 ../Scripts/harden_four_feature_storage.py
           python3 ../Scripts/apply_four_feature_ui.py
           python3 ../Scripts/apply_ios27_scene_lifecycle.py
