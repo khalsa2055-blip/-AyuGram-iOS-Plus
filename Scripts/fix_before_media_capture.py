@@ -24,11 +24,13 @@ resource_model = r'''private struct AyuGramBeforeMediaResource {
 }
 
 '''
-resource_marker = "private func ayuGramCaptureEditedMessageAfterMediaFetch("
+helper_marker = "private func reactionGeneratedEvent("
+if source.count(helper_marker) != 1:
+    raise SystemExit("Before helper insertion anchor is not unique")
 if resource_model not in source:
-    if source.count(resource_marker) != 1:
-        raise SystemExit("Before resource model insertion anchor is not unique")
-    source = source.replace(resource_marker, resource_model + resource_marker, 1)
+    if "private struct AyuGramBeforeMediaResource" in source:
+        raise SystemExit("A partial Before resource model already exists")
+    source = source.replace(helper_marker, resource_model + helper_marker, 1)
 elif source.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before resource model is duplicated")
 
@@ -94,13 +96,14 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
 }
 
 '''
-helper_marker = "private func reactionGeneratedEvent("
 if helper not in source:
     if source.count(helper_marker) != 1:
         raise SystemExit("Before async helper insertion anchor is not unique")
     if "func ayuGramCaptureEditedMessageAfterMediaFetch(" in source:
         raise SystemExit("A partial Before async helper already exists; refusing an ambiguous edit")
     source = source.replace(helper_marker, helper + helper_marker, 1)
+elif source.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
+    raise SystemExit("Before async helper is duplicated")
 
 edit_start = source.find("case let .EditMessage(id, message):")
 if edit_start < 0:
