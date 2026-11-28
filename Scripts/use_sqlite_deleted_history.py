@@ -242,6 +242,12 @@ public enum AyuGramPostboxHistoryStore {
                 CREATE INDEX IF NOT EXISTS history_revision_lookup
                 ON history(user_id, dialog_id, message_id, is_deleted, fake_id DESC)
                 """)
+            // Used by Telegram's UpdateMinAvailableMessage cleanup to avoid
+            // physically purging rows already archived as deleted by AyuGram.
+            try execute(database, """
+                CREATE INDEX IF NOT EXISTS history_deleted_peer_range_lookup
+                ON history(user_id, dialog_id, is_deleted, message_id)
+                """)
             // This partial index keeps the edited-history retention pass bounded
             // without indexing or evicting durable deleted-message snapshots.
             try execute(database, """
@@ -819,6 +825,39 @@ public enum AyuGramPostboxHistoryStore {
             filtered(transaction: transaction, userID: accountID, kind: .all, limit: limit)
         }
         return Array(rows.sorted { $0.fakeID > $1.fakeID }.prefix(max(0, limit)))
+    }
+
+    /// IDs of archived deleted messages that must survive Telegram's
+    /// UpdateMinAvailableMessage range cleanup. The composite index bounds this
+    /// lookup to one account, peer and message-ID range.
+    public static func deletedMessageIDs(
+        transaction: Transaction,
+        userID: Int64,
+        dialogID: Int64,
+        throughMessageID: Int32
+    ) -> [Int32] {
+        guard throughMessageID > 0 else { return [] }
+        migrateLegacyIfNeeded(transaction: transaction, accountID: userID)
+        return withDatabase(accountID: userID) { database in
+            let statement = try prepare(
+                database,
+                "SELECT DISTINCT message_id FROM history WHERE user_id=? AND dialog_id=? AND is_deleted=1 AND message_id>=1 AND message_id<=? ORDER BY message_id ASC"
+            )
+            defer { sqlite3_finalize(statement) }
+            try bind([.integer(userID), .integer(dialogID), .integer(Int64(throughMessageID))], to: statement)
+            var result: [Int32] = []
+            while true {
+                let step = sqlite3_step(statement)
+                if step == SQLITE_DONE {
+                    break
+                }
+                guard step == SQLITE_ROW else {
+                    throw StoreError.sqlite(errorMessage(database))
+                }
+                result.append(sqlite3_column_int(statement, 0))
+            }
+            return result
+        } ?? []
     }
 
     public static func filtered(
@@ -1629,6 +1668,8 @@ def verify_deleted_history_retention_sql():
             CREATE TABLE history (
                 fake_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id INTEGER NOT NULL,
+                dialog_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL,
                 is_deleted INTEGER NOT NULL,
                 media_path TEXT
             );
@@ -1639,16 +1680,19 @@ def verify_deleted_history_retention_sql():
         edited_rows = 5205
         deleted_rows = 5205
         database.executemany(
-            "INSERT INTO history(user_id, is_deleted, media_path) VALUES (1, 0, ?)",
-            ((f"edit/{index}",) for index in range(edited_rows)),
+            "INSERT INTO history(user_id, dialog_id, message_id, is_deleted, media_path) VALUES (1, 100, ?, 0, ?)",
+            ((index + 1, f"edit/{index}") for index in range(edited_rows)),
         )
         database.executemany(
-            "INSERT INTO history(user_id, is_deleted, media_path) VALUES (1, 1, ?)",
-            ((f"deleted/{index}",) for index in range(deleted_rows)),
+            "INSERT INTO history(user_id, dialog_id, message_id, is_deleted, media_path) VALUES (1, 100, ?, 1, ?)",
+            ((index + 1, f"deleted/{index}") for index in range(deleted_rows)),
         )
         database.executemany(
-            "INSERT INTO history(user_id, is_deleted, media_path) VALUES (2, 0, ?)",
-            ((f"other-account/{index}",) for index in range(11)),
+            "INSERT INTO history(user_id, dialog_id, message_id, is_deleted, media_path) VALUES (2, 100, ?, 1, ?)",
+            ((index + 1, f"other-account/{index}") for index in range(11)),
+        )
+        database.execute(
+            "INSERT INTO history(user_id, dialog_id, message_id, is_deleted, media_path) VALUES (1, 200, 7, 1, 'other-dialog/7')"
         )
 
         removed_media = database.execute(select_sql, (1, 1, maximumEntries)).fetchall()
@@ -1683,11 +1727,27 @@ def verify_deleted_history_retention_sql():
             raise SystemExit("Edited-media cleanup selected deleted-message media")
         if not any("history_edit_retention_lookup" in row[-1] for row in query_plan):
             raise SystemExit("Edited-history retention query did not use its partial index")
+
+        deleted_ids_body = source.split("public static func deletedMessageIDs(", 1)[1].split("public static func filtered(", 1)[0]
+        query_match = re.search(r'let statement = try prepare\(\s*database,\s*"([^"]+)"\s*\)', deleted_ids_body)
+        if query_match is None:
+            raise SystemExit("Could not extract the SQL used by deletedMessageIDs")
+        deleted_ids_sql = query_match.group(1)
+        deleted_ids = database.execute(deleted_ids_sql, (1, 100, 10)).fetchall()
+        if deleted_ids != [(index,) for index in range(1, 11)]:
+            raise SystemExit(f"Deleted-message range lookup leaked another dialog/account or wrong range: {deleted_ids}")
+        id_query_plan = database.execute(
+            "EXPLAIN QUERY PLAN " + deleted_ids_sql,
+            (1, 100, 10),
+        ).fetchall()
+        if not any("history_deleted_peer_range_lookup" in row[-1] for row in id_query_plan):
+            raise SystemExit("Deleted-message range lookup did not use its peer/range index")
     finally:
         database.close()
 
 
 verify_deleted_history_retention_sql()
 print("PASS: 5,205 deleted rows survive the 5,000 edited-history cap; only older edited rows and their media are pruned.")
+print("PASS: UpdateMinAvailableMessage lookup returns only deleted IDs for the requested account, peer and message-ID range.")
 print("PASS: bounded History/receive media cleanup is restricted to deleted/edit/received revisions; Manual Save folders are excluded.")
 print("PASS: deleted history and pre-delete receive cache now use account-scoped SQLCipher/SQLite with legacy Postbox migration.")
