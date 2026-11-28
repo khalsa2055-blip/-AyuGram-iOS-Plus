@@ -240,6 +240,13 @@ public enum AyuGramPostboxHistoryStore {
                 CREATE INDEX IF NOT EXISTS history_revision_lookup
                 ON history(user_id, dialog_id, message_id, is_deleted, fake_id DESC)
                 """)
+            // This partial index keeps the edited-history retention pass bounded
+            // without indexing or evicting durable deleted-message snapshots.
+            try execute(database, """
+                CREATE INDEX IF NOT EXISTS history_edit_retention_lookup
+                ON history(user_id, fake_id DESC)
+                WHERE is_deleted=0
+                """)
             try execute(database, """
                 CREATE TABLE IF NOT EXISTS received_cache (
                     cache_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -541,8 +548,8 @@ public enum AyuGramPostboxHistoryStore {
         if let accountID = snapshots.first?.userID {
             let paths = try prepare(database, """
                 SELECT media_path FROM history
-                WHERE user_id=? AND fake_id NOT IN (
-                    SELECT fake_id FROM history WHERE user_id=?
+                WHERE user_id=? AND is_deleted=0 AND fake_id NOT IN (
+                    SELECT fake_id FROM history WHERE user_id=? AND is_deleted=0
                     ORDER BY fake_id DESC LIMIT ?
                 )
                 AND media_path IS NOT NULL
@@ -564,8 +571,8 @@ public enum AyuGramPostboxHistoryStore {
 
             let trim = try prepare(database, """
                 DELETE FROM history
-                WHERE user_id=? AND fake_id NOT IN (
-                    SELECT fake_id FROM history WHERE user_id=?
+                WHERE user_id=? AND is_deleted=0 AND fake_id NOT IN (
+                    SELECT fake_id FROM history WHERE user_id=? AND is_deleted=0
                     ORDER BY fake_id DESC LIMIT ?
                 )
                 """)
@@ -1496,6 +1503,8 @@ required = [
     "PRAGMA key=",
     "CREATE TABLE IF NOT EXISTS history",
     "CREATE TABLE IF NOT EXISTS received_cache",
+    "history_edit_retention_lookup",
+    "WHERE user_id=? AND is_deleted=0 AND fake_id NOT IN (",
     "public static func cacheReceived(",
     "let keepExistingMedia = existing?.editDate == snapshot.editDate",
     "mediaPath: keepExistingMedia ? existing?.mediaPath : snapshot.mediaPath",
@@ -1525,6 +1534,21 @@ required = [
 for marker in required:
     if marker not in source:
         raise SystemExit(f"SQLite history integration invariant missing: {marker}")
+
+retention_body = source.split("private static func appendInDatabase(", 1)[1].split("private static func receivedMessages(", 1)[0]
+if retention_body.count("WHERE user_id=? AND is_deleted=0 AND fake_id NOT IN (") != 2:
+    raise SystemExit("Deleted-message retention regression: both media pruning and row trimming must exclude is_deleted=1")
+if "ON history(user_id, fake_id DESC)\\n                WHERE is_deleted=0" not in source:
+    raise SystemExit("Edited-history retention must use the partial account index")
+for clear_api in (
+    "public static func clearDeleted(",
+    "public static func clearDeletedForAccount(",
+    "public static func clearAll(",
+):
+    if clear_api not in source:
+        raise SystemExit(f"Explicit history clear API unexpectedly missing: {clear_api}")
+if "WHERE user_id=? AND fake_id NOT IN (" in retention_body:
+    raise SystemExit("Unfiltered history trimming could evict durable deleted-message records")
 if "transaction.setPreferencesEntry(key: key" in source:
     raise SystemExit("History store still writes to Postbox preferences")
 if source.count("removeOrphanReceivedArchives(database, mediaPaths:") != 1:
