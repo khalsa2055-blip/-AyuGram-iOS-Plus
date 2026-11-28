@@ -37,6 +37,8 @@ edit_block = state[edit_start:edit_end]
 
 for marker in (
     "if let previousMessage = transaction.getMessage(id)",
+    "senderName: {",
+    "senderName: senderName",
     "var mediaResources: [AyuGramBeforeMediaResource] = []",
     "image.representations.sorted(by:",
     "}).first",
@@ -61,6 +63,10 @@ require("completedResourcePath(" not in edit_block and "fileExists(atPath:" not 
         "uncached originals must not be discarded before fetch")
 require("mediaBox.fetchedResource" not in edit_block,
         "network fetch must not run inside the Postbox update transaction")
+require(edit_block.count("senderName: senderName") == 2,
+        "both asynchronous and immediate Before capture paths preserve the pre-edit sender")
+require("senderName: senderName" in helper,
+        "async Before persistence preserves the pre-edit sender")
 
 # The fetch helper must use Telegram's original message reference info so expired
 # file references can be revalidated by the same code path as normal media loads.
@@ -73,6 +79,8 @@ helper = state[model_start:helper_end]
 for marker in (
     "resource: MediaResource",
     "reference: MediaResourceReference",
+    "senderName: String?",
+    "senderName: senderName",
     "contentType: MediaResourceUserContentType",
     "resources: [AyuGramBeforeMediaResource]",
     "TelegramCloudMediaResourceFetchInfo(",
