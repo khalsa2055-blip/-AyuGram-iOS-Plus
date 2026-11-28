@@ -3198,11 +3198,13 @@ jobs:
           fi
 
           cp "$ipa" ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa
+          cp "$ipa" ci-artifacts/AyuGram-iOS-Plus-iLoader.ipa
+          cmp ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa ci-artifacts/AyuGram-iOS-Plus-iLoader.ipa
           rm -rf ci-artifacts/device-extracted
-          ls -lh ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa
+          ls -lh ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa ci-artifacts/AyuGram-iOS-Plus-iLoader.ipa
 
       - name: Package and verify dedicated AltStore IPA
-        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.build_altstore_ipa) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-altstore-ipa]'))) }}
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && (inputs.build_device_ipa || inputs.build_altstore_ipa)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[build-device-ipa]') || contains(github.event.head_commit.message, '[build-altstore-ipa]')))) }}
         working-directory: telegram-ios
         run: |
           set -euo pipefail
@@ -3214,7 +3216,7 @@ jobs:
           ls -lh ci-artifacts/AyuGram-iOS-Plus-altstore.ipa*
 
       - name: Upload dedicated AltStore IPA
-        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.build_altstore_ipa) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-altstore-ipa]'))) }}
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && (inputs.build_device_ipa || inputs.build_altstore_ipa)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[build-device-ipa]') || contains(github.event.head_commit.message, '[build-altstore-ipa]')))) }}
         uses: actions/upload-artifact@v4
         with:
           name: AyuGram-iOS-Plus-AltStore-arm64-${{ github.run_number }}
@@ -3223,12 +3225,12 @@ jobs:
             telegram-ios/ci-artifacts/AyuGram-iOS-Plus-altstore.ipa.json
           if-no-files-found: error
 
-      - name: Upload arm64 device IPA
-        if: success() && ((github.event_name == 'workflow_dispatch' && inputs.build_device_ipa) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[build-device-ipa]'))) # One-time explicit opt-in via this commit marker or manual dispatch.
+      - name: Upload iLoader IPA (original, unsigned)
+        if: success() && ((github.event_name == 'workflow_dispatch' && (inputs.build_device_ipa || inputs.build_altstore_ipa)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[build-device-ipa]') || contains(github.event.head_commit.message, '[build-altstore-ipa]')))) # Build both sideload variants from one device compile.
         uses: actions/upload-artifact@v4
         with:
-          name: AyuGram-iOS-Plus-device-arm64-${{ github.run_number }}
-          path: telegram-ios/ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa
+          name: AyuGram-iOS-Plus-iLoader-arm64-${{ github.run_number }}
+          path: telegram-ios/ci-artifacts/AyuGram-iOS-Plus-iLoader.ipa
           if-no-files-found: error
 
       - name: Upload simulator screenshot
