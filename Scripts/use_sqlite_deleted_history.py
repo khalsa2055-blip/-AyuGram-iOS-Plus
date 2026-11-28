@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Replace AyuGram's Postbox-preferences history cache with an account-scoped SQLCipher/SQLite store."""
+import sqlite3
 from pathlib import Path
 
 root = Path("telegram-ios") if Path("telegram-ios").is_dir() else Path(".")
@@ -1604,5 +1605,82 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit(f"History media cleanup coverage missing: {marker}")
+def extract_swift_sql(body, anchor):
+    anchor_index = body.index(anchor)
+    opening = body.index('"""', anchor_index)
+    closing = body.index('"""', opening + 3)
+    return body[opening + 3:closing].strip()
+
+
+def verify_deleted_history_retention_sql():
+    # Execute the exact pruning statements emitted into AyuGramPostboxHistoryStore.swift.
+    select_sql = extract_swift_sql(retention_body, "let paths = try prepare(database,")
+    delete_sql = extract_swift_sql(retention_body, "let trim = try prepare(database,")
+    database = sqlite3.connect(":memory:")
+    try:
+        database.executescript("""
+            CREATE TABLE history (
+                fake_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                is_deleted INTEGER NOT NULL,
+                media_path TEXT
+            );
+            CREATE INDEX history_edit_retention_lookup
+            ON history(user_id, fake_id DESC)
+            WHERE is_deleted=0;
+        """)
+        edited_rows = 5205
+        deleted_rows = 5205
+        database.executemany(
+            "INSERT INTO history(user_id, is_deleted, media_path) VALUES (1, 0, ?)",
+            ((f"edit/{index}",) for index in range(edited_rows)),
+        )
+        database.executemany(
+            "INSERT INTO history(user_id, is_deleted, media_path) VALUES (1, 1, ?)",
+            ((f"deleted/{index}",) for index in range(deleted_rows)),
+        )
+        database.executemany(
+            "INSERT INTO history(user_id, is_deleted, media_path) VALUES (2, 0, ?)",
+            ((f"other-account/{index}",) for index in range(11)),
+        )
+
+        removed_media = database.execute(select_sql, (1, 1, maximumEntries)).fetchall()
+        database.execute(delete_sql, (1, 1, maximumEntries))
+
+        retained_edits = database.execute(
+            "SELECT COUNT(*) FROM history WHERE user_id=1 AND is_deleted=0"
+        ).fetchone()[0]
+        retained_deleted = database.execute(
+            "SELECT COUNT(*) FROM history WHERE user_id=1 AND is_deleted=1"
+        ).fetchone()[0]
+        retained_other_account = database.execute(
+            "SELECT COUNT(*) FROM history WHERE user_id=2"
+        ).fetchone()[0]
+        oldest_deleted = database.execute(
+            "SELECT media_path FROM history WHERE user_id=1 AND is_deleted=1 ORDER BY fake_id ASC LIMIT 1"
+        ).fetchone()
+        query_plan = database.execute(
+            "EXPLAIN QUERY PLAN SELECT fake_id FROM history WHERE user_id=? AND is_deleted=0 ORDER BY fake_id DESC LIMIT ?",
+            (1, maximumEntries),
+        ).fetchall()
+
+        if retained_edits != maximumEntries:
+            raise SystemExit(f"Edited-history cap regression: expected {maximumEntries}, found {retained_edits}")
+        if retained_deleted != deleted_rows or oldest_deleted != ("deleted/0",):
+            raise SystemExit("Deleted-message retention regression: older deleted rows were evicted")
+        if retained_other_account != 11:
+            raise SystemExit("History retention crossed account boundaries")
+        if len(removed_media) != edited_rows - maximumEntries or any(
+            not path or not path[0].startswith("edit/") for path in removed_media
+        ):
+            raise SystemExit("Edited-media cleanup selected deleted-message media")
+        if not any("history_edit_retention_lookup" in row[-1] for row in query_plan):
+            raise SystemExit("Edited-history retention query did not use its partial index")
+    finally:
+        database.close()
+
+
+verify_deleted_history_retention_sql()
+print("PASS: 5,205 deleted rows survive the 5,000 edited-history cap; only older edited rows and their media are pruned.")
 print("PASS: bounded History/receive media cleanup is restricted to deleted/edit/received revisions; Manual Save folders are excluded.")
 print("PASS: deleted history and pre-delete receive cache now use account-scoped SQLCipher/SQLite with legacy Postbox migration.")
