@@ -1606,6 +1606,8 @@ for marker in (
 ):
     if marker not in source:
         raise SystemExit(f"History media cleanup coverage missing: {marker}")
+
+
 def extract_swift_sql(body, anchor):
     anchor_index = body.index(anchor)
     opening = body.index('"""', anchor_index)
@@ -1617,7 +1619,7 @@ def verify_deleted_history_retention_sql():
     # Execute the exact pruning statements emitted into AyuGramPostboxHistoryStore.swift.
     select_sql = extract_swift_sql(retention_body, "let paths = try prepare(database,")
     delete_sql = extract_swift_sql(retention_body, "let trim = try prepare(database,")
-    maximum_entries_match = re.search(r"private static let maximumEntries = (\\d+)", source)
+    maximum_entries_match = re.search(r"private static let maximumEntries = (\d+)", source)
     if maximum_entries_match is None:
         raise SystemExit("Could not read the edited-history limit from the generated Swift store")
     maximumEntries = int(maximum_entries_match.group(1))
