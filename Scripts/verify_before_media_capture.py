@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Before media capture, async fetch and regression isolation."""
+"""Verify Before media capture, Telegram references, async fetch and isolation."""
 
 from pathlib import Path
 
@@ -28,8 +28,8 @@ def require(condition: bool, message: str) -> None:
         raise SystemExit(f"Before verification failed: {message}")
 
 
-# The old Postbox Message and its typed MediaResource objects are captured before
-# Telegram's update transaction replaces the media.
+# The old Postbox Message and the typed Telegram resources are captured before
+# Telegram's update transaction replaces the old media.
 edit_start = state.find("case let .EditMessage(id, message):")
 edit_end = state.find("transaction.updateMessage(id, update:", edit_start)
 require(edit_start >= 0 and edit_end > edit_start, "pre-edit update handler boundaries")
@@ -37,11 +37,17 @@ edit_block = state[edit_start:edit_end]
 
 for marker in (
     "if let previousMessage = transaction.getMessage(id)",
-    "var mediaResources: [MediaResource] = []",
+    "var mediaResources: [AyuGramBeforeMediaResource] = []",
     "image.representations.sorted(by:",
     "}).first",
+    "let messageReference = MessageReference(previousMessage)",
+    "ImageMediaReference",
+    "FileMediaReference",
+    "imageReference.resourceReference(representation.resource)",
+    "fileReference.resourceReference(file.resource)",
+    "contentType: .image",
+    "contentType: .video",
     "resourceInfos.append(AyuMediaResourceInfo(",
-    "file.isVideo",
     "zip(resourceInfos, mediaResources)",
     "ayuGramCaptureEditedMessageAfterMediaFetch(",
     "AyuGramCaptureService.captureEdited(",
@@ -56,29 +62,38 @@ require("completedResourcePath(" not in edit_block and "fileExists(atPath:" not 
 require("mediaBox.fetchedResource" not in edit_block,
         "network fetch must not run inside the Postbox update transaction")
 
-# The asynchronous helper must fetch from the resource's actual message location,
-# then write the old snapshot in a new Postbox transaction after success/failure.
+# The fetch helper must use Telegram's original message reference info so expired
+# file references can be revalidated by the same code path as normal media loads.
+model_start = state.find("private struct AyuGramBeforeMediaResource")
 helper_start = state.find("private func ayuGramCaptureEditedMessageAfterMediaFetch(")
 helper_end = state.find("private func reactionGeneratedEvent(", helper_start)
-require(helper_start >= 0 and helper_end > helper_start, "async helper boundaries")
-helper = state[helper_start:helper_end]
+require(model_start >= 0 and helper_start > model_start and helper_end > helper_start,
+        "typed media resource model and async helper boundaries")
+helper = state[model_start:helper_end]
 for marker in (
-    "resources: [MediaResource]",
-    "MediaResourceFetchParameters(",
+    "resource: MediaResource",
+    "reference: MediaResourceReference",
+    "contentType: MediaResourceUserContentType",
+    "resources: [AyuGramBeforeMediaResource]",
+    "TelegramCloudMediaResourceFetchInfo(",
+    "reference: value.reference",
     "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
-    "contentType: 0",
-    "mediaBox.fetchedResource(resources[index], parameters: fetchParameters)",
+    "contentType: value.contentType",
+    "mediaBox.fetchedResource(value.resource, parameters: fetchParameters)",
     "error: { _ in",
     "completed: {",
     "postbox.transaction { transaction in",
     "AyuGramCaptureService.captureEdited(",
     ".startStandalone(",
 ):
-    require(marker in helper, f"async fetch marker {marker!r}")
-require("saveMessagesHistory == true" in helper, "disabled edit history must not trigger media downloads")
-require("fetchNextResource(index + 1)" in helper, "fetch failures must not block saving the text/edit row")
+    require(marker in helper, f"Telegram fetch helper marker {marker!r}")
+require("info: nil" not in helper, "cloud reference info must not be omitted")
+require("saveMessagesHistory == true" in helper,
+        "disabled edit history must not trigger background media downloads")
+require("fetchNextResource(index + 1)" in helper,
+        "a failed fetch must not block preserving the text/edit row")
 
-# Confirm the archive's MIME-to-extension map agrees with Before's resources.
+# Confirm the archive's MIME-to-extension map agrees with the resource metadata.
 extension_start = archive.find("private static func pathExtension(for mimeType: String?)")
 require(extension_start >= 0, "media archive extension helper")
 extension_helper = archive[extension_start:]
@@ -89,7 +104,7 @@ for marker in (
 ):
     require(marker in extension_helper, f"archive extension mapping {marker!r}")
 
-# Edited snapshots are kept independently and queried newest-first for Before.
+# Edited snapshots are isolated and queried newest-first for Before.
 require('revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"' in capture,
         "each Before snapshot needs its own immutable media directory")
 require("AyuGramPostboxHistoryStore.appendEdited(transaction: transaction, messages: [snapshot])" in capture,
@@ -107,7 +122,7 @@ for marker in (
 ):
     require(marker in revisions, f"revision ordering/filter {marker!r}")
 
-# Both Before entry points must select an existing media file from saved revisions.
+# Both Before entry points must select an existing archived media file.
 require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
         "exactly two Before entry points")
 for marker in (
@@ -120,15 +135,16 @@ for marker in (
     require(marker in menu, f"Before UI media lookup {marker!r}")
 require(menu.count("limit: 500") >= 2, "both Before entry points must inspect enough revisions")
 
-# Regression guards: Before must remain separate from delete and Manual Save paths.
+# Regression guards: Before must stay separate from deletion and Manual Save.
 require("_internal_captureDeletedMessages(" in delete, "deleted-message capture route remains")
 require("public static func captureDeleted(" in capture, "deleted-message capture service remains")
 require('AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "king")' in capture,
         "Manual Save remains routed to saved/king")
-require("beforeFilePathExtension" not in delete, "Before-only code leaked into DeleteMessages")
+require("AyuGramBeforeMediaResource" not in delete,
+        "Before-only resource selection must not alter DeleteMessages")
 
-print("PASS: Before selects the pre-edit photo/video even when it is not cached locally.")
-print("PASS: MediaBox fetch is asynchronous and scoped to the original Telegram message.")
-print("PASS: the pre-edit snapshot is persisted after fetch in a separate Postbox transaction.")
+print("PASS: Before selects the pre-edit photo/video even when not cached locally.")
+print("PASS: MediaBox receives Telegram's original media reference and content type.")
+print("PASS: fetch runs outside the update transaction and persists the old snapshot afterward.")
 print("PASS: both Before UI entry points resolve an existing saved media file.")
-print("PASS: deleted-message capture and Manual Save saved/king routes remain intact.")
+print("PASS: deleted-message capture and Manual Save saved/king routes remain separate.")
