@@ -445,7 +445,7 @@ if "AyuGramPrivateInvitePreviewController" not in settings:
         infoLabel.isHidden = false
     }
 
-    func showInviteInfo(_ invite: ExternalJoiningChatState.Invite) {
+    func showInviteInfo(_ invite: ExternalJoiningChatState.Invite, additionalNote: String? = nil) {
         errorLabel.text = nil
         errorLabel.isHidden = true
 
@@ -477,6 +477,9 @@ if "AyuGramPrivateInvitePreviewController" not in settings:
             "Join approval required: \(invite.flags.requestNeeded ? "yes" : "no")"
         ]
         details.append(serverFlags.joined(separator: "\n"))
+        if let additionalNote {
+            details.append(additionalNote)
+        }
 
         if invite.flags.requestNeeded {
             details.append("Admin approval is required to join. No join request has been sent.")
