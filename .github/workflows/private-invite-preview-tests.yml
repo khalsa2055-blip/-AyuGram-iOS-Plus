@@ -5,6 +5,7 @@ on:
     branches:
       - experiment/private-invite-preview
       - feature/media-edit-archive
+      - feature/four-feature-integration
       - main
     paths:
       - "Experiments/PrivateInviteLinkInspector/**"
