@@ -109,7 +109,7 @@ preview_class_source = r'''private final class AyuGramOriginalMediaPreviewContro
     }
 
     @objc private func closePreview() {
-        self.dismiss(animated: true)
+        self.navigationController?.dismiss(animated: true)
     }
 }'''
 if preview_class is None:
@@ -987,7 +987,7 @@ private final class AyuGramOriginalMediaPreviewController: QLPreviewController, 
     }
 
     @objc private func closePreview() {
-        self.dismiss(animated: true)
+        self.navigationController?.dismiss(animated: true)
     }
 }
 
