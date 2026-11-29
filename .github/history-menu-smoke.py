@@ -323,3 +323,4 @@ if "AyuGramHistoryHarnessController(), on: .root" not in s:
 
 p.write_text(s, encoding="utf-8")
 # Keep the simulator smoke tied to the separate account/dialog-scoped deleted-history retention regression check.
+# Device IPA trigger: arm64 source build after Before simulator save smoke checks passed.
