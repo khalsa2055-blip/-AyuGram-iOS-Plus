@@ -789,6 +789,30 @@ standalone_hook = """        if ProcessInfo.processInfo.arguments.contains("-Ayu
                 && (mediaText.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
             add("History → Saved media copy", mediaOK, "album media + text + metadata copied to Media/Messages")
 
+            let beforeOriginalMessage = AyuMessage(
+                fakeID: 0,
+                userID: accountID,
+                dialogID: dialogID,
+                peerID: dialogID,
+                fromID: accountID,
+                messageID: messageID + 2,
+                date: Int32(Date().timeIntervalSince1970),
+                text: "Before original media",
+                mediaPath: firstMedia.path,
+                mimeType: "image/jpeg",
+                isDeleted: false
+            )
+            let beforeOriginalSaved = AyuGramMediaArchive.saveToSaved(
+                message: beforeOriginalMessage,
+                folderName: "king"
+            )
+            let kingRoot = savedRoot?.appendingPathComponent("king", isDirectory: true)
+            let beforeOriginalStem = "account-\\(accountID)-dialog-\\(dialogID)-message-\\(messageID + 2)"
+            let beforeOriginalFile = kingRoot?.appendingPathComponent("\\(beforeOriginalStem)-media.jpg")
+            let beforeOriginalSaveOK = beforeOriginalSaved
+                && (beforeOriginalFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
+            add("Before original Save → saved/king", beforeOriginalSaveOK, "pre-edit media copied into the existing Manual Save folder")
+
             let sameIDOtherDialog = AyuMessage(
                 fakeID: 0,
                 userID: accountID,
