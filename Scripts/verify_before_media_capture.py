@@ -154,7 +154,7 @@ for marker in (
     "previewNavigation.modalPresentationStyle = .fullScreen",
     "private let message: AyuMessage",
     "self.navigationItem.rightBarButtonItem = UIBarButtonItem(",
-    'title: "حفظ",'
+    'title: "حفظ",',
     "#selector(saveOriginalMedia)",
     'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")',
     "let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: \"king\", revisionSuffix: \"before-\\\\(self.message.fakeID)\")",
