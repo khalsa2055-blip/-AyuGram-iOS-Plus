@@ -280,7 +280,7 @@ for required in (
     "file.isVideo",
     "ayuGramCaptureEditedMessageAfterMediaFetch(",
     "AyuGramCaptureService.captureEdited(",
-    "let senderName: String? = {
+    "let senderName: String? = {",
     "senderName: senderName",
     "message: previousMessage",
     "editDate: editDate",
