@@ -807,16 +807,39 @@ standalone_hook = """        if ProcessInfo.processInfo.arguments.contains("-Ayu
                 mimeType: "image/jpeg",
                 isDeleted: false
             )
-            let beforeOriginalSaved = AyuGramMediaArchive.saveToSaved(
-                message: beforeOriginalMessage,
+            // Save the current edited version first using the unchanged Manual Save default.
+            // The original Before version must receive its own suffix rather than colliding.
+            let currentVersionMessage = AyuMessage(
+                fakeID: 0,
+                userID: accountID,
+                dialogID: dialogID,
+                peerID: dialogID,
+                fromID: accountID,
+                messageID: messageID + 2,
+                date: Int32(Date().timeIntervalSince1970),
+                text: "Current edited media",
+                mediaPath: firstMedia.path,
+                mimeType: "image/jpeg",
+                isDeleted: false
+            )
+            let currentVersionSaved = AyuGramMediaArchive.saveToSaved(
+                message: currentVersionMessage,
                 folderName: "king"
             )
+            let beforeOriginalSaved = AyuGramMediaArchive.saveToSaved(
+                message: beforeOriginalMessage,
+                folderName: "king",
+                revisionSuffix: "before-\\(beforeOriginalMessage.fakeID)"
+            )
             let kingRoot = savedRoot?.appendingPathComponent("king", isDirectory: true)
-            let beforeOriginalStem = "account-\\(accountID)-dialog-\\(dialogID)-message-\\(messageID + 2)"
+            let currentVersionStem = "account-\\(accountID)-dialog-\\(dialogID)-message-\\(messageID + 2)"
+            let beforeOriginalStem = "\\(currentVersionStem)-before-\\(beforeOriginalMessage.fakeID)"
+            let currentVersionFile = kingRoot?.appendingPathComponent("\\(currentVersionStem)-media-1.jpg")
             let beforeOriginalFile = kingRoot?.appendingPathComponent("\\(beforeOriginalStem)-media.jpg")
-            let beforeOriginalSaveOK = beforeOriginalSaved
+            let beforeOriginalSaveOK = currentVersionSaved && beforeOriginalSaved
+                && (currentVersionFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
                 && (beforeOriginalFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
-            add("Before original Save → saved/king", beforeOriginalSaveOK, "pre-edit media copied into the existing Manual Save folder")
+            add("Before original Save → saved/king", beforeOriginalSaveOK, "original and current edited media remain distinct in the existing Manual Save folder")
 
             let sameIDOtherDialog = AyuMessage(
                 fakeID: 0,
