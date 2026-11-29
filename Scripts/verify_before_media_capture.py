@@ -147,6 +147,7 @@ for marker in (
     "previewNavigation.modalPresentationStyle = .fullScreen",
     "private let message: AyuMessage",
     'UIBarButtonItem(title: "حفظ"',
+    "#selector(saveOriginalMedia)",
     'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")',
     "let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: \"king\")",
     "limit: 500",
@@ -172,4 +173,5 @@ print("PASS: Before selects the pre-edit photo/video even when not cached locall
 print("PASS: MediaBox receives Telegram's original media reference and content type.")
 print("PASS: fetch runs outside the update transaction and persists the old snapshot afterward.")
 print("PASS: both Before UI entry points resolve an existing saved media file.")
+print("PASS: Before Save copies the captured original to saved/king through the existing archive API.")
 print("PASS: deleted-message capture and Manual Save saved/king routes remain separate.")
