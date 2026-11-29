@@ -837,11 +837,28 @@ if "AyuGramOriginalMediaPreviewController" not in menu:
 
 private final class AyuGramOriginalMediaPreviewController: QLPreviewController, QLPreviewControllerDataSource {
     private let item: AyuGramOriginalMediaPreviewItem
+    private let message: AyuMessage
 
-    init(url: URL) {
-        self.item = AyuGramOriginalMediaPreviewItem(url: url)
+    init?(message: AyuMessage) {
+        guard let path = message.mediaPath, FileManager.default.fileExists(atPath: path) else {
+            return nil
+        }
+        self.message = message
+        self.item = AyuGramOriginalMediaPreviewItem(url: URL(fileURLWithPath: path))
         super.init(nibName: nil, bundle: nil)
         self.dataSource = self
+        self.navigationItem.title = "قبل"
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close,
+            target: self,
+            action: #selector(closePreview)
+        )
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "حفظ",
+            style: .done,
+            target: self,
+            action: #selector(saveOriginalMedia)
+        )
     }
 
     required init?(coder: NSCoder) {
@@ -852,6 +869,21 @@ private final class AyuGramOriginalMediaPreviewController: QLPreviewController, 
 
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
         return self.item
+    }
+
+    @objc private func saveOriginalMedia() {
+        let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")
+        let alert = UIAlertController(
+            title: nil,
+            message: saved ? "تم حفظ الوسائط الأصلية في AyuGram" : "تعذر حفظ الوسائط الأصلية",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "حسنًا", style: .default))
+        self.present(alert, animated: true)
+    }
+
+    @objc private func closePreview() {
+        self.dismiss(animated: true)
     }
 }
 
@@ -882,16 +914,19 @@ settings_before_action = r'''        if message.effectiveMedia.contains(where: {
                         )
                     }
                     _ = (revisions |> deliverOnMainQueue).startStandalone(next: { values in
-                        guard let path = values.first(where: { revision in
+                        guard let revision = values.first(where: { revision in
                             guard let path = revision.mediaPath else { return false }
                             return FileManager.default.fileExists(atPath: path)
-                        })?.mediaPath,
-                              FileManager.default.fileExists(atPath: path) else {
+                        }),
+                              let path = revision.mediaPath,
+                              FileManager.default.fileExists(atPath: path),
+                              let preview = AyuGramOriginalMediaPreviewController(message: revision) else {
                             controllerInteraction.displayUndo(.info(title: nil, text: "Original media was not cached before the edit.", timeout: 2.0, customUndoText: nil))
                             return
                         }
-                        let preview = AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: path))
-                        controllerInteraction.navigationController()?.present(preview, animated: true)
+                        let previewNavigation = UINavigationController(rootViewController: preview)
+                        previewNavigation.modalPresentationStyle = .fullScreen
+                        controllerInteraction.navigationController()?.present(previewNavigation, animated: true)
                     })
                 })
             })))
