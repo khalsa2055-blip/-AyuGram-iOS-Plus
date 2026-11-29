@@ -118,6 +118,12 @@ for marker in (
 ):
     require(marker in extension_helper, f"archive extension mapping {marker!r}")
 
+require("revisionSuffix: String? = nil" in archive, "Saved API must support a unique Before revision suffix")
+require('let baseSavedStem = "account-\\(message.userID)-dialog-\\(message.dialogID)-message-\\(message.messageID)"' in archive,
+        "default Saved naming prefix remains account/dialog/message scoped")
+require('let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? baseSavedStem' in archive,
+        "only callers supplying a revision suffix get a distinct Saved filename")
+
 # Edited snapshots are isolated and queried newest-first for Before.
 require('revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"' in capture,
         "each Before snapshot needs its own immutable media directory")
@@ -149,7 +155,7 @@ for marker in (
     "private let message: AyuMessage",
     'UIBarButtonItem(title: "حفظ"',
     "#selector(saveOriginalMedia)",
-    'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")',
+    'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")',
     "let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: \"king\")",
     "limit: 500",
 ):
