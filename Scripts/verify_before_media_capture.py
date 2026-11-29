@@ -37,7 +37,7 @@ edit_block = state[edit_start:edit_end]
 
 for marker in (
     "if let previousMessage = transaction.getMessage(id)",
-    "let senderName: String? = {
+    "let senderName: String? = {",
     "senderName: senderName",
     "guard let author = previousMessage.author else { return nil }",
     "author as? TelegramUser",
