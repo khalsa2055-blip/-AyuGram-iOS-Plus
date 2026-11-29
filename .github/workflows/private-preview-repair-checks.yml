@@ -114,7 +114,7 @@ jobs:
               "approval-required invite metadata": "invite.flags.requestNeeded",
               "accurate supergroup label": '"Supergroup"',
               "basic-group no-peek fallback": "Telegram does not provide invite-link message previews for basic groups.",
-              "connection-aware invite verification error": "or your connection may be unavailable.",
+              "connection-aware invite verification error": "connection or server issue; it does not prove that preview is denied",
               "strict local invite parser": "ayuGramPrivateInviteHash(raw)",
               "Telegram tg:// invite parser": 'scheme == "tg"',
               "Telegram invite query validation": 'items[0].name == "invite"',
