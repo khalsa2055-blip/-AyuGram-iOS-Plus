@@ -630,6 +630,36 @@ private func ayuGramPublicUsername(_ raw: String) -> String? {
     return username
 }
 
+private func ayuGramFindAuthorizedInviteAccount(
+    hash: String,
+    contexts: [AccountContext]
+) -> Signal<(AccountContext, ExternalJoiningChatState)?, NoError> {
+    guard let accountContext = contexts.first else {
+        return .single(nil)
+    }
+
+    return accountContext.engine.peers.joinLinkInformation(hash)
+    |> map { result -> (AccountContext, ExternalJoiningChatState)? in
+        switch result {
+        case .peek(_, _), .alreadyJoined(_):
+            return (accountContext, result)
+        case .invite(_), .invalidHash:
+            return nil
+        }
+    }
+    |> `catch` { _ -> Signal<(AccountContext, ExternalJoiningChatState)?, NoError> in
+        return .single(nil)
+    }
+    |> mapToSignal { result -> Signal<(AccountContext, ExternalJoiningChatState)?, NoError> in
+        if let result {
+            return .single(result)
+        }
+        return ayuGramFindAuthorizedInviteAccount(
+            hash: hash,
+            contexts: Array(contexts.dropFirst())
+        )
+    }
+}
 private final class AyuGramPrivateInvitePreviewController: ViewController {
     private let context: AccountContext
     private let previewDisposable = MetaDisposable()
