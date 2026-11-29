@@ -156,7 +156,7 @@ for marker in (
     'UIBarButtonItem(title: "حفظ"',
     "#selector(saveOriginalMedia)",
     'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")',
-    "let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: \"king\")",
+    "let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: \"king\", revisionSuffix: \"before-\\\\(self.message.fakeID)\")",
     "limit: 500",
 ):
     require(marker in menu, f"Before UI media lookup {marker!r}")
