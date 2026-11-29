@@ -322,3 +322,4 @@ if "AyuGramHistoryHarnessController(), on: .root" not in s:
     s = s.replace(launch_anchor, launch_anchor + hook, 1)
 
 p.write_text(s, encoding="utf-8")
+# Keep the simulator smoke tied to the separate account/dialog-scoped deleted-history retention regression check.
