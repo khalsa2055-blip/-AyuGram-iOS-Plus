@@ -307,9 +307,9 @@ def patch_app_entry(upstream: Path) -> None:
     )
     source = replace_once(
         source,
-        "entries.append(.searchInput(id: id.count, section: .search, title: NSAttributedString(string: \"🔍\"), text: state.searchQuery ?? \"\", placeholder: strings.Common_Search))",
-        "entries.append(.searchInput(id: id.count, section: .search, title: NSAttributedString(string: \"🔍\"), text: state.searchQuery ?? \"\", placeholder: strings.Common_Search))\n    entries.append(.disclosure(id: id.count, section: .content, link: .privateInvitePreview, text: \"Private Group Preview\"))",
-        "private invite settings row"
+        "entries.append(.notice(id: id.count, section: .profiles, text: i18n(\"Settings.CallConfirmation.Notice\", lang)))",
+        "entries.append(.notice(id: id.count, section: .profiles, text: i18n(\"Settings.CallConfirmation.Notice\", lang)))\\n    entries.append(.disclosure(id: id.count, section: .profiles, link: .privateInvitePreview, text: \"Private Group Preview\"))",
+        "private invite profile settings row"
     )
     source = replace_once(
         source,
