@@ -128,18 +128,20 @@ else:
 
 # The gallery Before row must also pass its archived AyuMessage into the
 # controller. That keeps both entry points on the exact same Save path.
-gallery_preview_pattern = re.compile(
-    r"guard let originalPath = savedRevisions\.first\(where: \{ revision in\s+"
-    r"guard let path = revision\.mediaPath else \{ return false \}\s+"
-    r"return FileManager\.default\.fileExists\(atPath: path\)\s+"
-    r"\}\)\?\.mediaPath,\s+"
-    r"FileManager\.default\.fileExists\(atPath: originalPath\) else \{\s+"
-    r"controllerInteraction\.displayUndo\(\.info\(title: nil, text: \"Original media is not available\", timeout: 2\.0, customUndoText: nil\)\)\s+"
-    r"return\s+\}\s+"
-    r"let preview = AyuGramOriginalMediaPreviewController\(url: URL\(fileURLWithPath: originalPath\)\)\s+"
-    r"controllerInteraction\.navigationController\(\)\?\.present\(preview, animated: true, completion: nil)"
-)
-gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first(where: { revision in
+gallery_old_call_start = "guard let originalPath = savedRevisions.first(where: { revision in"
+gallery_old_call_end = "controllerInteraction.navigationController()?.present(preview, animated: true, completion: nil)"
+if gallery_old_call_start in menu:
+    if menu.count(gallery_old_call_start) != 1:
+        raise SystemExit("Expected one gallery Before original-path action")
+    call_start = menu.find(gallery_old_call_start)
+    call_end = menu.find(gallery_old_call_end, call_start)
+    if call_end < 0:
+        raise SystemExit("Gallery Before preview presentation anchor is missing")
+    call_end += len(gallery_old_call_end)
+    old_call = menu[call_start:call_end]
+    if "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))" not in old_call:
+        raise SystemExit("Gallery Before action does not use the expected legacy preview initializer")
+    gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first(where: { revision in
                             guard let path = revision.mediaPath else { return false }
                             return FileManager.default.fileExists(atPath: path)
                         }),
@@ -150,10 +152,7 @@ gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.fir
                         let previewNavigation = UINavigationController(rootViewController: preview)
                         previewNavigation.modalPresentationStyle = .fullScreen
                         controllerInteraction.navigationController()?.present(previewNavigation, animated: true, completion: nil)'''
-if "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))" in menu:
-    menu, replaced = gallery_preview_pattern.subn(gallery_preview_replacement, menu, count=1)
-    if replaced != 1:
-        raise SystemExit("Could not safely update the gallery Before preview to use its archived message")
+    menu = menu[:call_start] + gallery_preview_replacement + menu[call_end:]
 elif "AyuGramOriginalMediaPreviewController(message: originalMessage)" not in menu:
     raise SystemExit("Gallery Before preview does not pass its original message to the Save controller")
 
