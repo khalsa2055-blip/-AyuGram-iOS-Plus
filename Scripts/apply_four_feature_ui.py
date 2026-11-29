@@ -683,6 +683,33 @@ private final class AyuGramPrivateInvitePreviewController: ViewController {
         entryView.showMessage(message)
     }
 
+    private func openReadOnlyPreview(
+        peer: EnginePeer,
+        using accountContext: AccountContext,
+        deadline: Int32,
+        hash: String,
+        entryView: AyuGramPrivateInviteEntryView
+    ) {
+        guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
+            entryView.setLoading(false)
+            entryView.showMessage("The authorized account was found, but the chat screen is not available right now.")
+            return
+        }
+
+        // Use only the account Telegram confirmed can read this invite.
+        // Keep the native chat in the scoped read-only UI; never join from this account.
+        accountContext.sharedContext.navigateToChatController(
+            NavigateToChatControllerParams(
+                navigationController: navigationController,
+                context: accountContext,
+                chatLocation: .peer(peer),
+                subject: nil,
+                peekData: ChatPeekTimeout(deadline: deadline, linkData: hash)
+            )
+        )
+        self.dismiss()
+    }
+
     override func loadDisplayNode() {
         let entryView = AyuGramPrivateInviteEntryView()
         entryView.onBack = { [weak self] in
