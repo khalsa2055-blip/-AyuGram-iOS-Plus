@@ -788,9 +788,62 @@ private final class AyuGramPrivateInvitePreviewController: ViewController {
                         )
                         self.dismiss()
                     case let .invite(invite):
-                        // Telegram supplied metadata but did not grant message access.
-                        // Show a safe information-only preview; never join or fetch history.
-                        entryView.showInviteInfo(invite)
+                        // This account received metadata only. Check other accounts
+                        // already signed in to this app; use one only if Telegram
+                        // confirms existing membership or grants chatInvitePeek.
+                        // No join, import, or request call is made from any account.
+                        entryView.setLoading(true)
+                        let currentAccountId = self.context.account.id
+                        self.previewDisposable.set((
+                            self.context.sharedContext.activeAccountContexts
+                            |> take(1)
+                            |> mapToSignal { primary, activeAccounts, _ -> Signal<(AccountContext, ExternalJoiningChatState)?, NoError> in
+                                var candidates: [AccountContext] = []
+                                if let primary, primary.account.id != currentAccountId {
+                                    candidates.append(primary)
+                                }
+                                for (_, accountContext, _) in activeAccounts {
+                                    if accountContext.account.id != currentAccountId
+                                        && !candidates.contains(where: { $0.account.id == accountContext.account.id }) {
+                                        candidates.append(accountContext)
+                                    }
+                                }
+                                return ayuGramFindAuthorizedInviteAccount(hash: hash, contexts: candidates)
+                            }
+                            |> deliverOnMainQueue
+                        ).start(next: { [weak self, weak entryView] authorized in
+                            guard let self, let entryView else { return }
+                            entryView.setLoading(false)
+                            guard let (authorizedContext, authorizedState) = authorized else {
+                                entryView.showInviteInfo(
+                                    invite,
+                                    additionalNote: "Checked the other Telegram accounts already signed in on this device. None currently has read access. No account was joined and no request was sent."
+                                )
+                                return
+                            }
+                            switch authorizedState {
+                            case let .peek(peer, deadline):
+                                self.openReadOnlyPreview(
+                                    peer: peer,
+                                    using: authorizedContext,
+                                    deadline: deadline,
+                                    hash: hash,
+                                    entryView: entryView
+                                )
+                            case let .alreadyJoined(peer):
+                                // Telegram confirmed membership on this second account.
+                                // Read that account's history, but keep this preview read-only.
+                                self.openReadOnlyPreview(
+                                    peer: peer,
+                                    using: authorizedContext,
+                                    deadline: Int32.max,
+                                    hash: hash,
+                                    entryView: entryView
+                                )
+                            case .invite, .invalidHash:
+                                entryView.showInviteInfo(invite)
+                            }
+                        }))
                     case let .alreadyJoined(peer):
                         guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
                             entryView.showStatus("You already belong to this group. Open it from your chat list to view its messages.")
