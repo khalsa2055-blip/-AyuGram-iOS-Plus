@@ -98,7 +98,7 @@ preview_class_source = r'''private final class AyuGramOriginalMediaPreviewContro
     }
 
     @objc private func saveOriginalMedia() {
-        let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")
+        let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")
         let alert = UIAlertController(
             title: nil,
             message: saved ? "تم حفظ الوسائط الأصلية في AyuGram" : "تعذر حفظ الوسائط الأصلية",
@@ -120,7 +120,7 @@ elif "init?(message: AyuMessage)" not in preview_class.group(0):
 else:
     for required in (
         "private let message: AyuMessage",
-        'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")',
+        'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")',
         "#selector(saveOriginalMedia)",
     ):
         if required not in preview_class.group(0):
@@ -976,7 +976,7 @@ private final class AyuGramOriginalMediaPreviewController: QLPreviewController, 
     }
 
     @objc private func saveOriginalMedia() {
-        let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")
+        let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")
         let alert = UIAlertController(
             title: nil,
             message: saved ? "تم حفظ الوسائط الأصلية في AyuGram" : "تعذر حفظ الوسائط الأصلية",
