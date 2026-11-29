@@ -377,7 +377,7 @@ if "AyuGramPrivateInvitePreviewController" not in settings:
         titleLabel.font = .preferredFont(forTextStyle: .title2)
         titleLabel.textAlignment = .natural
 
-        field.placeholder = "https://t.me/+…"
+        field.placeholder = "https://t.me/+… or @username"
         field.borderStyle = .roundedRect
         field.keyboardType = .URL
         field.autocapitalizationType = .none
@@ -486,7 +486,7 @@ if "AyuGramPrivateInvitePreviewController" not in settings:
         } else {
             details.append("Telegram returned chatInvite, not chatInvitePeek. The server has not granted message-reading access to this invite/account. The app cannot fetch private messages unless Telegram returns chatInvitePeek.")
             if invite.flags.isPublic {
-                details.append("This chat is marked public. If you know its public @username, its public page may be viewable separately from this private invite link.")
+                details.append("This chat is public. Go back and enter its @username or HTTPS t.me/username link to open it through Telegram's public resolver.")
             }
         }
         details.append("No join, join request, or message-history request was sent.")
@@ -507,8 +507,8 @@ if "AyuGramPrivateInvitePreviewController" not in settings:
 
     @objc private func previewPressed() {
         let raw = (field.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ayuGramPrivateInviteHash(raw) != nil else {
-            showMessage("Enter a valid Telegram private invite link (t.me/+… or joinchat).")
+        guard ayuGramPreviewRequest(raw) != nil else {
+            showMessage("Enter a private invite link or a public group @username / HTTPS t.me/username.")
             return
         }
         clearMessage()
@@ -572,6 +572,61 @@ private func ayuGramPrivateInviteHash(_ raw: String) -> String? {
     return hash
 }
 
+private enum AyuGramPreviewRequest {
+    case inviteHash(String)
+    case publicUsername(String)
+}
+
+private func ayuGramPreviewRequest(_ raw: String) -> AyuGramPreviewRequest? {
+    if let hash = ayuGramPrivateInviteHash(raw) {
+        return .inviteHash(hash)
+    }
+    guard let username = ayuGramPublicUsername(raw) else {
+        return nil
+    }
+    return .publicUsername(username)
+}
+
+private func ayuGramPublicUsername(_ raw: String) -> String? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let username: String
+
+    if trimmed.hasPrefix("@") {
+        username = String(trimmed.dropFirst())
+    } else {
+        guard let components = URLComponents(string: trimmed),
+              components.scheme?.lowercased() == "https",
+              let host = components.host?.lowercased(),
+              ["t.me", "www.t.me", "telegram.me", "www.telegram.me", "t.dog", "telegram.dog"].contains(host),
+              components.query == nil,
+              components.fragment == nil,
+              components.user == nil,
+              components.password == nil,
+              components.port == nil else {
+            return nil
+        }
+        let parts = components.path.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count == 1 else {
+            return nil
+        }
+        username = String(parts[0])
+    }
+
+    let bytes = Array(username.utf8)
+    guard (5...32).contains(bytes.count),
+          let first = bytes.first,
+          (65...90).contains(first) || (97...122).contains(first),
+          bytes.allSatisfy({
+              (48...57).contains($0)
+                  || (65...90).contains($0)
+                  || (97...122).contains($0)
+                  || $0 == 95
+          }) else {
+        return nil
+    }
+    return username
+}
+
 private final class AyuGramPrivateInvitePreviewController: ViewController {
     private let context: AccountContext
     private let previewDisposable = MetaDisposable()
@@ -602,75 +657,112 @@ private final class AyuGramPrivateInvitePreviewController: ViewController {
         }
         entryView.onPreview = { [weak self, weak entryView] raw in
             guard let self, let entryView else { return }
-            guard let hash = ayuGramPrivateInviteHash(raw) else {
-                self.showPreviewError("This invite link is not valid.", in: entryView)
+            guard let request = ayuGramPreviewRequest(raw) else {
+                self.showPreviewError("Enter a private invite link or a public group @username / HTTPS t.me/username.", in: entryView)
                 return
             }
 
             entryView.clearMessage()
             entryView.setLoading(true)
 
-            // Ask Telegram's own MTProto invite resolver. Only a server-issued
-            // chatInvitePeek result can open the native chat in temporary read-only mode.
-            self.previewDisposable.set((
-                self.context.engine.peers.joinLinkInformation(hash)
-                |> deliverOnMainQueue
-            ).start(next: { [weak self, weak entryView] result in
-                guard let self, let entryView else { return }
-                entryView.setLoading(false)
+            switch request {
+            case let .publicUsername(username):
+                // Resolve public usernames through Telegram's authenticated account.
+                // Only a server-resolved public channel peer is opened; no membership
+                // state is fabricated and no join/import request is sent.
+                self.previewDisposable.set((
+                    self.context.engine.peers.resolvePeerByName(name: username, referrer: nil)
+                    |> deliverOnMainQueue
+                ).start(next: { [weak self, weak entryView] result in
+                    guard let self, let entryView else { return }
+                    switch result {
+                    case .progress:
+                        break
+                    case let .result(peer):
+                        entryView.setLoading(false)
+                        guard let peer, case let .channel(channel) = peer, channel.addressName != nil else {
+                            entryView.showMessage("This username did not resolve to a public group or channel.")
+                            return
+                        }
+                        guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
+                            entryView.showMessage("Telegram resolved the public chat, but the chat screen is not available right now.")
+                            return
+                        }
 
-                switch result {
-                case let .peek(peer, deadline):
-                    guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
-                        entryView.showMessage("Telegram granted preview, but the chat screen is not available right now.")
-                        return
-                    }
-
-                    self.context.sharedContext.navigateToChatController(
-                        NavigateToChatControllerParams(
-                            navigationController: navigationController,
-                            context: self.context,
-                            chatLocation: .peer(peer),
-                            subject: nil,
-                            peekData: ChatPeekTimeout(deadline: deadline, linkData: hash)
+                        self.context.sharedContext.navigateToChatController(
+                            NavigateToChatControllerParams(
+                                navigationController: navigationController,
+                                context: self.context,
+                                chatLocation: .peer(peer),
+                                subject: nil
+                            )
                         )
-                    )
-                    self.dismiss()
-                case let .invite(invite):
-                    // Telegram supplied metadata but did not grant message access.
-                    // Show a safe information-only preview; never join or fetch history.
-                    entryView.showInviteInfo(invite)
-                case let .alreadyJoined(peer):
-                    guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
-                        entryView.showStatus("You already belong to this group. Open it from your chat list to view its messages.")
-                        return
+                        self.dismiss()
                     }
+                }))
+            case let .inviteHash(hash):
+                // Ask Telegram's own MTProto invite resolver. Only a server-issued
+                // chatInvitePeek result can open the native chat in temporary read-only mode.
+                self.previewDisposable.set((
+                    self.context.engine.peers.joinLinkInformation(hash)
+                    |> deliverOnMainQueue
+                ).start(next: { [weak self, weak entryView] result in
+                    guard let self, let entryView else { return }
+                    entryView.setLoading(false)
 
-                    // Telegram confirmed this account is already a member.
-                    // Open the existing chat normally; this is not a join action.
-                    self.context.sharedContext.navigateToChatController(
-                        NavigateToChatControllerParams(
-                            navigationController: navigationController,
-                            context: self.context,
-                            chatLocation: .peer(peer),
-                            subject: nil
+                    switch result {
+                    case let .peek(peer, deadline):
+                        guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
+                            entryView.showMessage("Telegram granted preview, but the chat screen is not available right now.")
+                            return
+                        }
+
+                        self.context.sharedContext.navigateToChatController(
+                            NavigateToChatControllerParams(
+                                navigationController: navigationController,
+                                context: self.context,
+                                chatLocation: .peer(peer),
+                                subject: nil,
+                                peekData: ChatPeekTimeout(deadline: deadline, linkData: hash)
+                            )
                         )
-                    )
-                    self.dismiss()
-                case .invalidHash:
-                    entryView.showMessage("Telegram returned no usable invite information. The link may be invalid or expired, or the check may have failed. No join or request was sent.")
-                }
-            }, error: { [weak self, weak entryView] error in
-                guard let self, let entryView else { return }
-                let message: String
-                switch error {
-                case .flood:
-                    message = "Telegram is temporarily limiting invite checks. Try again later."
-                case .generic:
-                    message = "Telegram could not complete the invite check. This may be a connection or server issue; it does not prove that preview is denied. Check your connection and try again."
-                }
-                self.showPreviewError(message, in: entryView)
-            }))
+                        self.dismiss()
+                    case let .invite(invite):
+                        // Telegram supplied metadata but did not grant message access.
+                        // Show a safe information-only preview; never join or fetch history.
+                        entryView.showInviteInfo(invite)
+                    case let .alreadyJoined(peer):
+                        guard let navigationController = self.context.sharedContext.mainWindow?.viewController as? NavigationController else {
+                            entryView.showStatus("You already belong to this group. Open it from your chat list to view its messages.")
+                            return
+                        }
+
+                        // Telegram confirmed this account is already a member.
+                        // Open the existing chat normally; this is not a join action.
+                        self.context.sharedContext.navigateToChatController(
+                            NavigateToChatControllerParams(
+                                navigationController: navigationController,
+                                context: self.context,
+                                chatLocation: .peer(peer),
+                                subject: nil
+                            )
+                        )
+                        self.dismiss()
+                    case .invalidHash:
+                        entryView.showMessage("Telegram returned no usable invite information. The link may be invalid or expired, or the check may have failed. No join or request was sent.")
+                    }
+                }, error: { [weak self, weak entryView] error in
+                    guard let self, let entryView else { return }
+                    let message: String
+                    switch error {
+                    case .flood:
+                        message = "Telegram is temporarily limiting invite checks. Try again later."
+                    case .generic:
+                        message = "Telegram could not complete the invite check. This may be a connection or server issue; it does not prove that preview is denied. Check your connection and try again."
+                    }
+                    self.showPreviewError(message, in: entryView)
+                }))
+            }
         }
         self.displayNode = ASDisplayNode(viewBlock: { entryView })
         self.displayNodeDidLoad()
