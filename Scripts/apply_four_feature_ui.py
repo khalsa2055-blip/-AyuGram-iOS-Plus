@@ -630,6 +630,7 @@ private func ayuGramPublicUsername(_ raw: String) -> String? {
     return username
 }
 
+# Alternate sessions are queried read-only; only Telegram-confirmed access is used.
 private func ayuGramFindAuthorizedInviteAccount(
     hash: String,
     contexts: [AccountContext]
