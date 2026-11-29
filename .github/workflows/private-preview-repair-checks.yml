@@ -88,6 +88,8 @@ jobs:
               "Settings > My Profile action": "interaction.openSettings(.privateInvitePreview)",
               "Settings > My Profile navigation": "ayuGramPrivateInvitePreviewController(context: self.context)",
               "URL input accessibility id": 'privateInviteURLField',
+              "public username input hint": "@username",
+              "public username parser": "private func ayuGramPublicUsername(_ raw: String)",
               "preview Back button": "privateInvitePreviewBackButton",
               "preview Back action": "entryView.onBack",
               "server-granted peek gate": "case let .peek(chat) = result",
@@ -96,6 +98,11 @@ jobs:
           }
           native_required = {
               "Telegram MTProto invite resolver": "joinLinkInformation(hash)",
+              "public username branch": "case let .publicUsername(username):",
+              "public username Telegram resolver": "resolvePeerByName(name: username, referrer: nil)",
+              "public username resolves only channel peers": "case let .channel(channel) = peer",
+              "public username must remain public": "channel.addressName != nil",
+              "private invite branch remains isolated": "case let .inviteHash(hash):",
               "server-authorized peek branch": "case let .peek(peer, deadline):",
               "native read-only chat timeout": "ChatPeekTimeout(deadline: deadline, linkData: hash)",
               "native Telegram chat navigation": "navigateToChatController(",
@@ -148,6 +155,13 @@ jobs:
           production_ui = generated.group(1)
           peek_branch = production_ui.split("case let .peek(peer, deadline):", 1)[1].split("case let .invite(invite):", 1)[0]
           invite_branch = production_ui.split("case let .invite(invite):", 1)[1].split("case let .alreadyJoined(peer):", 1)[0]
+          public_branch = production_ui.split("case let .publicUsername(username):", 1)[1].split("case let .inviteHash(hash):", 1)[0]
+          if "resolvePeerByName(name: username, referrer: nil)" not in public_branch:
+              raise SystemExit("Public username input is not resolved through Telegram's native username resolver")
+          if "case let .channel(channel) = peer" not in public_branch or "channel.addressName != nil" not in public_branch:
+              raise SystemExit("Public username path does not reject non-public or non-channel peers")
+          if "navigateToChatController(" not in public_branch or "chatLocation: .peer(peer)" not in public_branch:
+              raise SystemExit("Public username path is not opened through Telegram's native chat navigation")
           if "navigateToChatController(" not in peek_branch or "ChatPeekTimeout(deadline: deadline, linkData: hash)" not in peek_branch:
               raise SystemExit("Server-granted peek is not routed through Telegram's native read-only ChatPeekTimeout")
           if "entryView.showInviteInfo(invite)" not in invite_branch:
@@ -179,7 +193,8 @@ jobs:
               raise SystemExit("Missing scoped read-only permission gates: " + ", ".join(missing_scoped))
           if "ChatPresentationInterfaceState.swift" in patch or "case .member = channel.participationStatus" in patch:
               raise SystemExit("Preview must not globally change Telegram permissions for ordinary chats")
-          print("PASS: settings entry, HTTPS invite parsing and official tg://join invite parsing")
+          print("PASS: settings entry, private invite parsing and public @username / HTTPS t.me username parsing")
+          print("PASS: public names resolve through Telegram and only public channel peers are opened")
           print("PASS: denied-preview state is metadata-only; no join, request, or external invitation action exists")
           print("PASS: Telegram MTProto checkChatInvite path via joinLinkInformation")
           print("PASS: only server-issued .peek opens ChatController with ChatPeekTimeout")
