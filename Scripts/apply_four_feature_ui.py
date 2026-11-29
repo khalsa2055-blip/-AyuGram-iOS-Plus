@@ -467,14 +467,29 @@ if "AyuGramPrivateInvitePreviewController" not in settings:
         if let about = invite.about?.trimmingCharacters(in: .whitespacesAndNewlines), !about.isEmpty {
             details.append(about)
         }
+        // Surface only non-secret response flags so a failed preview can be diagnosed.
+        // The invite hash, full URL and account/session identifiers are never displayed or logged.
+        let serverFlags = [
+            "Server response: chatInvite (metadata only)",
+            "Channel: \(invite.flags.isChannel ? "yes" : "no")",
+            "Supergroup: \(invite.flags.isMegagroup ? "yes" : "no")",
+            "Public chat: \(invite.flags.isPublic ? "yes" : "no")",
+            "Join approval required: \(invite.flags.requestNeeded ? "yes" : "no")"
+        ]
+        details.append(serverFlags.joined(separator: "\n"))
+
         if invite.flags.requestNeeded {
-            details.append("Admin approval is required to join, but this preview has not sent a request.")
+            details.append("Admin approval is required to join. No join request has been sent.")
         }
         if !invite.flags.isChannel {
-            details.append("Telegram does not provide invite-link message previews for basic groups. No join or request has been sent; messages remain unavailable without an authorized membership.")
+            details.append("Telegram does not provide invite-link message previews for basic groups. Messages remain unavailable without authorized membership.")
         } else {
-            details.append("Telegram returned invite metadata, not chatInvitePeek. Message preview is unavailable for this link. No join or request was sent.")
+            details.append("Telegram returned chatInvite, not chatInvitePeek. The server has not granted message-reading access to this invite/account. The app cannot fetch private messages unless Telegram returns chatInvitePeek.")
+            if invite.flags.isPublic {
+                details.append("This chat is marked public. If you know its public @username, its public page may be viewable separately from this private invite link.")
+            }
         }
+        details.append("No join, join request, or message-history request was sent.")
         infoLabel.text = details.joined(separator: "\n\n")
         infoLabel.isHidden = false
     }
@@ -643,7 +658,7 @@ private final class AyuGramPrivateInvitePreviewController: ViewController {
                     )
                     self.dismiss()
                 case .invalidHash:
-                    entryView.showMessage("Telegram could not verify this invite. It may be invalid or expired, or your connection may be unavailable. Check the link and connection, then try again.")
+                    entryView.showMessage("Telegram returned no usable invite information. The link may be invalid or expired, or the check may have failed. No join or request was sent.")
                 }
             }, error: { [weak self, weak entryView] error in
                 guard let self, let entryView else { return }
@@ -652,7 +667,7 @@ private final class AyuGramPrivateInvitePreviewController: ViewController {
                 case .flood:
                     message = "Telegram is temporarily limiting invite checks. Try again later."
                 case .generic:
-                    message = "Telegram could not verify this invite link."
+                    message = "Telegram could not complete the invite check. This may be a connection or server issue; it does not prove that preview is denied. Check your connection and try again."
                 }
                 self.showPreviewError(message, in: entryView)
             }))
