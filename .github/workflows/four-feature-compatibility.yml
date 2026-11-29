@@ -546,7 +546,13 @@ jobs:
           assert "AyuGramCaptureService.captureEdited(" in Path("telegram-ios/submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift").read_text(encoding="utf-8")
           assert "fromName: senderName" in capture_service, "Edited snapshot must preserve the pre-edit sender"
           edit_hook = Path("telegram-ios/submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift").read_text(encoding="utf-8")
-          assert "senderName: {" in edit_hook, "Pre-edit author name is not resolved before replacement"
+          edit_case_start = edit_hook.index("case let .EditMessage(id, message):")
+          edit_update_start = edit_hook.index("transaction.updateMessage(id, update:", edit_case_start)
+          edit_capture_block = edit_hook[edit_case_start:edit_update_start]
+          sender_name_marker = "let senderName: String? = {"
+          assert sender_name_marker in edit_capture_block, "Pre-edit author name is not resolved before replacement"
+          assert edit_capture_block.index(sender_name_marker) < edit_capture_block.index("transaction.updateMessage(id, update:"), "Pre-edit author name must be resolved before Telegram replaces the message"
+          assert edit_capture_block.count("senderName: senderName") == 2, "Both immediate and asynchronous Before paths must retain the original sender name"
           save_now = capture_service.split("public static func saveNow", 1)[1].split("public static func captureEdited", 1)[0]
           assert "fromName: snapshot.fromName" in save_now, "Manual Saved metadata dropped sender name"
           assert "deletedAt: snapshot.deletedAt" in save_now, "Manual Saved metadata dropped deletion time"
