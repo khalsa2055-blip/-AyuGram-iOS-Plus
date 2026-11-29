@@ -107,6 +107,7 @@ if helper not in source:
 elif source.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
     raise SystemExit("Before async helper is duplicated")
 
+# Capture the old author's name before Telegram replaces the Postbox revision.
 edit_start = source.find("case let .EditMessage(id, message):")
 if edit_start < 0:
     raise SystemExit("EditMessage update handler not found")
