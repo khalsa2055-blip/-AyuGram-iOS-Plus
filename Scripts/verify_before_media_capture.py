@@ -142,11 +142,22 @@ for marker in (
     "savedRevisions.first(where: { revision in",
     "values.first(where: { revision in",
     "FileManager.default.fileExists(atPath: path)",
-    "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: path))",
+    "AyuGramOriginalMediaPreviewController(message: revision)",
+    "let previewNavigation = UINavigationController(rootViewController: preview)",
+    "previewNavigation.modalPresentationStyle = .fullScreen",
+    "private let message: AyuMessage",
+    'UIBarButtonItem(title: "حفظ"',
+    'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")',
+    "let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: \"king\")",
     "limit: 500",
 ):
     require(marker in menu, f"Before UI media lookup {marker!r}")
 require(menu.count("limit: 500") >= 2, "both Before entry points must inspect enough revisions")
+require("func saveOriginalMedia()" in menu, "Before preview Save button action")
+require("func closePreview()" in menu, "Before preview close action")
+require("تم حفظ الوسائط الأصلية في AyuGram" in menu, "Before save success feedback")
+require("تعذر حفظ الوسائط الأصلية" in menu, "Before save failure feedback")
+require('folderName: "king"' in menu, "Before originals must use the existing saved/king folder")
 
 # Regression guards: Before must stay separate from deletion and Manual Save.
 require("_internal_captureDeletedMessages(" in delete, "deleted-message capture route remains")
