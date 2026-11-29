@@ -78,7 +78,7 @@ jobs:
 
           patch = Path("Scripts/apply_four_feature_ui.py").read_text(encoding="utf-8")
           match = re.search(
-              r"private func ayuGramPublicUsername\\(_ raw: String\\) -> String\\? \\{[\\s\\S]*?\\n\\}",
+              r"private func ayuGramPublicUsername\(_ raw: String\) -> String\? \{[\s\S]*?\n\}",
               patch,
           )
           if match is None:
@@ -94,7 +94,7 @@ jobs:
           ]
           for (input, expected) in valid {
               guard let actual = ayuGramPublicUsername(input), actual == expected else {
-                  fatalError("Expected valid public username input: \\(input)")
+                  fatalError("Expected valid public username input: \(input)")
               }
           }
 
@@ -113,12 +113,12 @@ jobs:
           ]
           for input in invalid {
               if ayuGramPublicUsername(input) != nil {
-                  fatalError("Unexpectedly accepted invalid public username input: \\(input)")
+                  fatalError("Unexpectedly accepted invalid public username input: \(input)")
               }
           }
-          print("PASS: \\(valid.count) valid public username forms and \\(invalid.count) invalid / private / non-HTTPS forms")
+          print("PASS: \(valid.count) valid public username forms and \(invalid.count) invalid / private / non-HTTPS forms")
           '''
-          source = "import Foundation\\n" + match.group(0) + "\\n" + cases
+          source = "import Foundation\n" + match.group(0) + "\n" + cases
           target = Path(os.environ["RUNNER_TEMP"]) / "public-username-parser-tests.swift"
           target.write_text(source, encoding="utf-8")
           print("Extracted production parser tests to", target)
