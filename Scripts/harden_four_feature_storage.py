@@ -14,11 +14,16 @@ if not capture.is_file():
 
 source = archive.read_text(encoding="utf-8")
 signature = "    public static func saveToSaved(message: AyuMessage) -> Bool {"
-updated_signature = '    public static func saveToSaved(message: AyuMessage, folderName: String = "Media") -> Bool {'
+legacy_updated_signature = '    public static func saveToSaved(message: AyuMessage, folderName: String = "Media") -> Bool {'
+updated_signature = '    public static func saveToSaved(message: AyuMessage, folderName: String = "Media", revisionSuffix: String? = nil) -> Bool {'
 if signature in source:
     if source.count(signature) != 1:
         raise SystemExit("Expected one saveToSaved declaration")
     source = source.replace(signature, updated_signature, 1)
+elif legacy_updated_signature in source:
+    if source.count(legacy_updated_signature) != 1:
+        raise SystemExit("Expected one legacy folderName saveToSaved declaration")
+    source = source.replace(legacy_updated_signature, updated_signature, 1)
 elif updated_signature not in source:
     raise SystemExit("Could not locate saveToSaved declaration")
 
@@ -32,7 +37,7 @@ elif updated_media_root not in source:
     raise SystemExit("Could not locate Saved media folder declaration")
 
 anchor = '        let messagesRoot = root.appendingPathComponent("Messages", isDirectory: true)\n'
-stem = '        let messagesRoot = root.appendingPathComponent("Messages", isDirectory: true)\n        let savedStem = "account-\\(message.userID)-dialog-\\(message.dialogID)-message-\\(message.messageID)"\n'
+stem = '        let messagesRoot = root.appendingPathComponent("Messages", isDirectory: true)\n        let baseSavedStem = "account-\\(message.userID)-dialog-\\(message.dialogID)-message-\\(message.messageID)"\n        let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? baseSavedStem\n'
 if "let savedStem = " not in source:
     if source.count(anchor) != 1:
         raise SystemExit("Could not uniquely locate Saved Messages directory setup")
@@ -55,7 +60,8 @@ for old, new in replacements.items():
 required = [
     updated_signature,
     updated_media_root,
-    'let savedStem = "account-\\(message.userID)-dialog-\\(message.dialogID)-message-\\(message.messageID)"',
+    'let baseSavedStem = "account-\\(message.userID)-dialog-\\(message.dialogID)-message-\\(message.messageID)"',
+    'let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? baseSavedStem',
     '"\\(savedStem)-media-\\(index + 1).\\(ext)"',
     '"\\(savedStem)-media.\\(ext)"',
     '"\\(savedStem).txt"',
