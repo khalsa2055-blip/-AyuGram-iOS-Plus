@@ -107,7 +107,7 @@ jobs:
               "server response shows public flag": "Public chat: \\(invite.flags.isPublic ?",
               "server response shows join-request flag": "Join approval required: \\(invite.flags.requestNeeded ?",
               "no unauthorized fallback": "No join, join request, or message-history request was sent.",
-              "denied preview sends no join or request": "No join or request has been sent",
+              "denied preview sends no join or request": "No join, join request, or message-history request was sent.",
               "neutral status renderer": "func showStatus(_ message: String)",
               "already-member handling": "case let .alreadyJoined(peer):",
               "already-member opens the confirmed peer without joining": "Open the existing chat normally; this is not a join action.",
