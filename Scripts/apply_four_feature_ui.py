@@ -52,6 +52,111 @@ if gallery_old_selector in menu:
 elif gallery_new_selector not in menu:
     raise SystemExit("Before gallery media-path fallback selector is missing")
 
+# The History patch already supplies the QuickLook controller, so update that
+# real class after the patch rename rather than relying on the fallback class
+# insertion below. Retain the original AyuMessage so Save copies the exact
+# pre-edit revision instead of the currently edited Telegram message.
+preview_class_pattern = re.compile(
+    r"private final class AyuGramOriginalMediaPreviewController: QLPreviewController, QLPreviewControllerDataSource \{.*?\n\}",
+    re.S,
+)
+preview_class = preview_class_pattern.search(menu)
+preview_class_source = r'''private final class AyuGramOriginalMediaPreviewController: QLPreviewController, QLPreviewControllerDataSource {
+    private let item: AyuGramOriginalMediaPreviewItem
+    private let message: AyuMessage
+
+    init?(message: AyuMessage) {
+        guard let path = message.mediaPath, FileManager.default.fileExists(atPath: path) else {
+            return nil
+        }
+        self.message = message
+        self.item = AyuGramOriginalMediaPreviewItem(url: URL(fileURLWithPath: path))
+        super.init(nibName: nil, bundle: nil)
+        self.dataSource = self
+        self.navigationItem.title = "Before"
+        self.navigationItem.leftBarButtonItem = UIBarButtonItem(
+            barButtonSystemItem: .close,
+            target: self,
+            action: #selector(closePreview)
+        )
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "Save",
+            style: .done,
+            target: self,
+            action: #selector(saveOriginalMedia)
+        )
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { return 1 }
+
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+        return self.item
+    }
+
+    @objc private func saveOriginalMedia() {
+        let saved = AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")
+        let alert = UIAlertController(
+            title: nil,
+            message: saved ? "Original media saved to AyuGram" : "Could not save original media",
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        self.present(alert, animated: true)
+    }
+
+    @objc private func closePreview() {
+        self.dismiss(animated: true)
+    }
+}'''
+if preview_class is None:
+    if "init?(message: AyuMessage)" not in menu:
+        raise SystemExit("Before preview controller declaration was not found")
+elif "init?(message: AyuMessage)" not in preview_class.group(0):
+    menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
+else:
+    for required in (
+        "private let message: AyuMessage",
+        'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king")',
+        "#selector(saveOriginalMedia)",
+    ):
+        if required not in preview_class.group(0):
+            raise SystemExit(f"Before preview Save controller is incomplete: {required}")
+
+# The gallery Before row must also pass its archived AyuMessage into the
+# controller. That keeps both entry points on the exact same Save path.
+gallery_preview_pattern = re.compile(
+    r"guard let originalPath = savedRevisions\\.first\\(where: \\{ revision in\\s+"
+    r"guard let path = revision\\.mediaPath else \\{ return false \\}\\s+"
+    r"return FileManager\\.default\\.fileExists\\(atPath: path\\)\\s+"
+    r"\\}\\)\\?\\.mediaPath,\\s+"
+    r"FileManager\\.default\\.fileExists\\(atPath: originalPath\\) else \\{\\s+"
+    r"controllerInteraction\\.displayUndo\\(\\.info\\(title: nil, text: \"Original media is not available\", timeout: 2\\.0, customUndoText: nil\\)\\)\\s+"
+    r"return\\s+\\}\\s+"
+    r"let preview = AyuGramOriginalMediaPreviewController\\(url: URL\\(fileURLWithPath: originalPath\\)\\)\\s+"
+    r"controllerInteraction\\.navigationController\\(\\)\\?\\.present\\(preview, animated: true, completion: nil)"
+)
+gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first(where: { revision in
+                            guard let path = revision.mediaPath else { return false }
+                            return FileManager.default.fileExists(atPath: path)
+                        }),
+                              let preview = AyuGramOriginalMediaPreviewController(message: originalMessage) else {
+                            controllerInteraction.displayUndo(.info(title: nil, text: "Original media is not available", timeout: 2.0, customUndoText: nil))
+                            return
+                        }
+                        let previewNavigation = UINavigationController(rootViewController: preview)
+                        previewNavigation.modalPresentationStyle = .fullScreen
+                        controllerInteraction.navigationController()?.present(previewNavigation, animated: true, completion: nil)'''
+if "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))" in menu:
+    menu, replaced = gallery_preview_pattern.subn(gallery_preview_replacement, menu, count=1)
+    if replaced != 1:
+        raise SystemExit("Could not safely update the gallery Before preview to use its archived message")
+elif "AyuGramOriginalMediaPreviewController(message: originalMessage)" not in menu:
+    raise SystemExit("Gallery Before preview does not pass its original message to the Save controller")
+
 
 # Private invite previews may display media, but actions originating from the
 # media gallery must remain read-only. These callbacks bypass the regular
