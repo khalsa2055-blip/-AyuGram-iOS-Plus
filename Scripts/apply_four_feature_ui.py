@@ -129,15 +129,15 @@ else:
 # The gallery Before row must also pass its archived AyuMessage into the
 # controller. That keeps both entry points on the exact same Save path.
 gallery_preview_pattern = re.compile(
-    r"guard let originalPath = savedRevisions\\.first\\(where: \\{ revision in\\s+"
-    r"guard let path = revision\\.mediaPath else \\{ return false \\}\\s+"
-    r"return FileManager\\.default\\.fileExists\\(atPath: path\\)\\s+"
-    r"\\}\\)\\?\\.mediaPath,\\s+"
-    r"FileManager\\.default\\.fileExists\\(atPath: originalPath\\) else \\{\\s+"
-    r"controllerInteraction\\.displayUndo\\(\\.info\\(title: nil, text: \"Original media is not available\", timeout: 2\\.0, customUndoText: nil\\)\\)\\s+"
-    r"return\\s+\\}\\s+"
-    r"let preview = AyuGramOriginalMediaPreviewController\\(url: URL\\(fileURLWithPath: originalPath\\)\\)\\s+"
-    r"controllerInteraction\\.navigationController\\(\\)\\?\\.present\\(preview, animated: true, completion: nil)"
+    r"guard let originalPath = savedRevisions\.first\(where: \{ revision in\s+"
+    r"guard let path = revision\.mediaPath else \{ return false \}\s+"
+    r"return FileManager\.default\.fileExists\(atPath: path\)\s+"
+    r"\}\)\?\.mediaPath,\s+"
+    r"FileManager\.default\.fileExists\(atPath: originalPath\) else \{\s+"
+    r"controllerInteraction\.displayUndo\(\.info\(title: nil, text: \"Original media is not available\", timeout: 2\.0, customUndoText: nil\)\)\s+"
+    r"return\s+\}\s+"
+    r"let preview = AyuGramOriginalMediaPreviewController\(url: URL\(fileURLWithPath: originalPath\)\)\s+"
+    r"controllerInteraction\.navigationController\(\)\?\.present\(preview, animated: true, completion: nil)"
 )
 gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first(where: { revision in
                             guard let path = revision.mediaPath else { return false }
