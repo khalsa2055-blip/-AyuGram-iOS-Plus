@@ -159,6 +159,12 @@ require("func closePreview()" in menu, "Before preview close action")
 require("تم حفظ الوسائط الأصلية في AyuGram" in menu, "Before save success feedback")
 require("تعذر حفظ الوسائط الأصلية" in menu, "Before save failure feedback")
 require('folderName: "king"' in menu, "Before originals must use the existing saved/king folder")
+require("AyuGramOriginalMediaPreviewController(message: originalMessage)" in menu,
+        "gallery Before must also save the exact archived revision")
+require(menu.count("AyuGramOriginalMediaPreviewController(message:") == 2,
+        "both Before entry points must use the Save-capable original preview")
+require("AyuGramOriginalMediaPreviewController(url:" not in menu,
+        "no Before entry point may bypass the original-revision Save controller")
 
 # Regression guards: Before must stay separate from deletion and Manual Save.
 require("_internal_captureDeletedMessages(" in delete, "deleted-message capture route remains")
