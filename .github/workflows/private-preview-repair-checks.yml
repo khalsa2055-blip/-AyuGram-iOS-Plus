@@ -67,6 +67,64 @@ jobs:
           swiftc -frontend -parse "$RUNNER_TEMP/production-private-preview.swift"
           echo "PASS: production preview controller parses as Swift; no app or IPA build was run."
 
+      - name: Test production public username parser
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          patch = Path("Scripts/apply_four_feature_ui.py").read_text(encoding="utf-8")
+          match = re.search(
+              r"private func ayuGramPublicUsername\\(_ raw: String\\) -> String\\? \\{[\\s\\S]*?\\n\\}",
+              patch,
+          )
+          if match is None:
+              raise SystemExit("Could not extract the production public-username parser")
+          cases = r'''
+          let valid: [(String, String)] = [
+              ("@ExampleGroup", "ExampleGroup"),
+              ("https://t.me/example_group", "example_group"),
+              ("https://www.t.me/example1", "example1"),
+              ("https://telegram.me/anothergroup", "anothergroup"),
+              ("https://t.dog/anothergroup", "anothergroup"),
+              ("https://telegram.dog/example_group", "example_group")
+          ]
+          for (input, expected) in valid {
+              guard let actual = ayuGramPublicUsername(input), actual == expected else {
+                  fatalError("Expected valid public username input: \\(input)")
+              }
+          }
+
+          let invalid = [
+              "@test",
+              "@1group",
+              "@bad-name",
+              "@bad.name",
+              "https://t.me/+privateinvite",
+              "https://t.me/joinchat/privateinvite",
+              "https://t.me/publicgroup/123",
+              "http://t.me/publicgroup",
+              "https://evil.example/publicgroup",
+              "https://t.me/publicgroup?start=1",
+              "https://t.me/publicgroup#fragment"
+          ]
+          for input in invalid {
+              if ayuGramPublicUsername(input) != nil {
+                  fatalError("Unexpectedly accepted invalid public username input: \\(input)")
+              }
+          }
+          print("PASS: \\(valid.count) valid public username forms and \\(invalid.count) invalid / private / non-HTTPS forms")
+          '''
+          source = "import Foundation\\n" + match.group(0) + "\\n" + cases
+          target = Path(os.environ["RUNNER_TEMP"]) / "public-username-parser-tests.swift"
+          target.write_text(source, encoding="utf-8")
+          print("Extracted production parser tests to", target)
+          PY
+          swift "$RUNNER_TEMP/public-username-parser-tests.swift"
+
       - name: Run isolated invite policy tests
         run: swift test --package-path Experiments/PrivateInviteLinkInspector
 
