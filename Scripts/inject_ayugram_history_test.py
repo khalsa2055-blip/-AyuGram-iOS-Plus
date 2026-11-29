@@ -789,6 +789,11 @@ standalone_hook = """        if ProcessInfo.processInfo.arguments.contains("-Ayu
                 && (mediaText.map { FileManager.default.fileExists(atPath: $0.path) } ?? false)
             add("History → Saved media copy", mediaOK, "album media + text + metadata copied to Media/Messages")
 
+            let beforeOriginalDirectory = tempRoot.appendingPathComponent("before-original", isDirectory: true)
+            try? FileManager.default.createDirectory(at: beforeOriginalDirectory, withIntermediateDirectories: true)
+            let beforeOriginalSource = beforeOriginalDirectory.appendingPathComponent("original.jpg")
+            try? Data("before-original-photo".utf8).write(to: beforeOriginalSource, options: .atomic)
+
             let beforeOriginalMessage = AyuMessage(
                 fakeID: 0,
                 userID: accountID,
@@ -798,7 +803,7 @@ standalone_hook = """        if ProcessInfo.processInfo.arguments.contains("-Ayu
                 messageID: messageID + 2,
                 date: Int32(Date().timeIntervalSince1970),
                 text: "Before original media",
-                mediaPath: firstMedia.path,
+                mediaPath: beforeOriginalSource.path,
                 mimeType: "image/jpeg",
                 isDeleted: false
             )
