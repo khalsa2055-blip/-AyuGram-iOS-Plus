@@ -631,7 +631,9 @@ jobs:
           assert 'text: "AyuGram History"' not in Path("telegram-ios/submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift").read_text(encoding="utf-8")
           print("PASS: server-deleted Telegram messages stay in their original chat with a local broom marker; no standalone History menu remains.")
           assert 'AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "king")' in capture_service, "Manual Save must remain routed to saved/king"
-          assert 'public static func saveToSaved(message: AyuMessage, folderName: String = "Media")' in media_archive
+          assert 'public static func saveToSaved(message: AyuMessage, folderName: String = "Media", revisionSuffix: String? = nil)' in media_archive
+          assert 'let baseSavedStem = "account-\\(message.userID)-dialog-\\(message.dialogID)-message-\\(message.messageID)"' in media_archive
+          assert 'let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? baseSavedStem' in media_archive, "Default Manual Save filename must remain unchanged; only Before adds a suffix"
           assert 'let mediaRoot = root.appendingPathComponent(folderName, isDirectory: true)' in media_archive
           print("PASS: deleted/edit snapshots, sender/time metadata and immutable Before media archives are linked.")
           PY
