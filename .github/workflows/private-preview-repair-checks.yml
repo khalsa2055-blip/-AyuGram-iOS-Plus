@@ -228,8 +228,8 @@ jobs:
               raise SystemExit("Public username path is not opened through Telegram's native chat navigation")
           if "navigateToChatController(" not in peek_branch or "ChatPeekTimeout(deadline: deadline, linkData: hash)" not in peek_branch:
               raise SystemExit("Server-granted peek is not routed through Telegram's native read-only ChatPeekTimeout")
-          if "entryView.showInviteInfo(invite)" not in invite_branch:
-              raise SystemExit("Denied invite result is not rendered as metadata-only")
+          if "entryView.showInviteInfo(" not in invite_branch or "Checked the other Telegram accounts already signed in on this device." not in invite_branch:
+              raise SystemExit("Denied invite result does not show metadata after checking other authorized accounts")
           authorized_lookup = patch.split("private func ayuGramFindAuthorizedInviteAccount(", 1)[1].split("private final class AyuGramPrivateInvitePreviewController", 1)[0]
           if "case .peek(_, _), .alreadyJoined(_):" not in authorized_lookup:
               raise SystemExit("Alternate sessions are not filtered to server-confirmed access states")
