@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify Before media capture, Telegram references, async fetch and isolation."""
+# [validate-simulator] Verify Save uses the original AyuMessage and saved/king for both Before entry points.
 
 from pathlib import Path
 
