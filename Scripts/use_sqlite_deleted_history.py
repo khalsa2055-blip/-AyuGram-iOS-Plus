@@ -1704,7 +1704,10 @@ def verify_deleted_history_retention_sql():
             "SELECT COUNT(*) FROM history WHERE user_id=1 AND is_deleted=0"
         ).fetchone()[0]
         retained_deleted = database.execute(
-            "SELECT COUNT(*) FROM history WHERE user_id=1 AND is_deleted=1"
+            "SELECT COUNT(*) FROM history WHERE user_id=1 AND dialog_id=100 AND is_deleted=1"
+        ).fetchone()[0]
+        retained_other_dialog = database.execute(
+            "SELECT COUNT(*) FROM history WHERE user_id=1 AND dialog_id=200 AND is_deleted=1"
         ).fetchone()[0]
         retained_other_account = database.execute(
             "SELECT COUNT(*) FROM history WHERE user_id=2"
@@ -1721,6 +1724,8 @@ def verify_deleted_history_retention_sql():
             raise SystemExit(f"Edited-history cap regression: expected {maximumEntries}, found {retained_edits}")
         if retained_deleted != deleted_rows or oldest_deleted != ("deleted/0",):
             raise SystemExit("Deleted-message retention regression: older deleted rows were evicted")
+        if retained_other_dialog != 1:
+            raise SystemExit("Deleted-message retention crossed dialog boundaries")
         if retained_other_account != 11:
             raise SystemExit("History retention crossed account boundaries")
         if len(removed_media) != edited_rows - maximumEntries or any(
