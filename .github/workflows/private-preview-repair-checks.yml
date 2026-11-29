@@ -162,6 +162,12 @@ jobs:
               "public username must remain public": "channel.addressName != nil",
               "private invite branch remains isolated": "case let .inviteHash(hash):",
               "server-authorized peek branch": "case let .peek(peer, deadline):",
+              "existing account-session scan": "self.context.sharedContext.activeAccountContexts",
+              "alternate-account authorization resolver": "ayuGramFindAuthorizedInviteAccount(hash: hash, contexts: candidates)",
+              "resolver accepts only real access": "case .peek(_, _), .alreadyJoined(_):",
+              "alternate account opens using its own context": "context: accountContext",
+              "alternate account is opened read-only": "deadline: Int32.max",
+              "no account is joined during fallback": "No account was joined and no request was sent.",
               "native read-only chat timeout": "ChatPeekTimeout(deadline: deadline, linkData: hash)",
               "native Telegram chat navigation": "navigateToChatController(",
               "metadata-only fallback branch": "case let .invite(invite):",
@@ -224,6 +230,17 @@ jobs:
               raise SystemExit("Server-granted peek is not routed through Telegram's native read-only ChatPeekTimeout")
           if "entryView.showInviteInfo(invite)" not in invite_branch:
               raise SystemExit("Denied invite result is not rendered as metadata-only")
+          authorized_lookup = patch.split("private func ayuGramFindAuthorizedInviteAccount(", 1)[1].split("private final class AyuGramPrivateInvitePreviewController", 1)[0]
+          if "case .peek(_, _), .alreadyJoined(_):" not in authorized_lookup:
+              raise SystemExit("Alternate sessions are not filtered to server-confirmed access states")
+          if "case .invite(_), .invalidHash:" not in authorized_lookup:
+              raise SystemExit("Metadata-only or invalid states may be incorrectly treated as authorized")
+          if "context: accountContext" not in public_branch and "context: accountContext" not in patch:
+              raise SystemExit("Alternate-account chat is not opened with its own authorized context")
+          if "deadline: Int32.max" not in patch or "No account was joined and no request was sent." not in patch:
+              raise SystemExit("Already-member fallback is not kept in read-only mode or misreports membership changes")
+          if "currentAccountId" not in patch or "accountContext.account.id != currentAccountId" not in patch:
+              raise SystemExit("Current account was not excluded from the alternate-session scan")
           unsafe_preview_markers = (
               "openExternalUrl(", "applicationBindings.openUrl(", "fallbackButton",
               "onOpenInvite", "privateInviteOpenInTelegramButton",
@@ -253,6 +270,9 @@ jobs:
               raise SystemExit("Preview must not globally change Telegram permissions for ordinary chats")
           print("PASS: settings entry, private invite parsing and public @username / HTTPS t.me username parsing")
           print("PASS: public names resolve through Telegram and only public channel peers are opened")
+          print("PASS: private invite fallback checks only already-signed-in Telegram accounts")
+          print("PASS: alternate account is opened only after server-confirmed member/peek response, in read-only mode")
+          print("PASS: current account is excluded and no join/import/request method is called")
           print("PASS: denied-preview state is metadata-only; no join, request, or external invitation action exists")
           print("PASS: Telegram MTProto checkChatInvite path via joinLinkInformation")
           print("PASS: only server-issued .peek opens ChatController with ChatPeekTimeout")
