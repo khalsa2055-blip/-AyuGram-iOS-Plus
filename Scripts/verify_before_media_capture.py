@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify Before media capture, Telegram references, async fetch and isolation."""
-# [validate-simulator] Verify both Before entry points save collision-free original revisions to saved/king.
+# [validate-simulator] Recheck multiline Save control and collision-free Before originals in saved/king.
 
 from pathlib import Path
 
