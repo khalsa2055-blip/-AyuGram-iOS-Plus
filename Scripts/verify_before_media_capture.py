@@ -71,9 +71,6 @@ require("mediaBox.fetchedResource" not in edit_block,
         "network fetch must not run inside the Postbox update transaction")
 require(edit_block.count("senderName: senderName") == 2,
         "both asynchronous and immediate Before capture paths preserve the pre-edit sender")
-require("senderName: senderName" in helper,
-        "async Before persistence preserves the pre-edit sender")
-
 # The fetch helper must use Telegram's original message reference info so expired
 # file references can be revalidated by the same code path as normal media loads.
 model_start = state.find("private struct AyuGramBeforeMediaResource")
@@ -82,6 +79,8 @@ helper_end = state.find("private func reactionGeneratedEvent(", helper_start)
 require(model_start >= 0 and helper_start > model_start and helper_end > helper_start,
         "typed media resource model and async helper boundaries")
 helper = state[model_start:helper_end]
+require("senderName: senderName" in helper,
+        "async Before persistence preserves the pre-edit sender")
 for marker in (
     "resource: MediaResource",
     "reference: MediaResourceReference",
