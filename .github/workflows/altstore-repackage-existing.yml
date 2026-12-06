@@ -40,10 +40,11 @@ jobs:
           echo "Using known-good source IPA: $source_ipa"
           mkdir -p "${RUNNER_TEMP}/ayugram-output"
           python3 - <<'PY'
+          import os
           import plistlib
           from pathlib import Path
 
-          path = Path("${RUNNER_TEMP}/ayugram-portable-entitlements.plist")
+          path = Path(os.environ["RUNNER_TEMP"]) / "ayugram-portable-entitlements.plist"
           entitlements = {
               "com.apple.security.application-groups": [
                   "group.org.ayugram.iosplus"
