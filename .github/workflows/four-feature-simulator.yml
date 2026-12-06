@@ -109,14 +109,22 @@ jobs:
           esac
           echo "Telegram API credentials are present."
 
-      - name: Clone Telegram-iOS baseline
+      - name: Checkout Telegram-iOS baseline
+        uses: actions/checkout@v5
+        with:
+          repository: Swiftgram/Telegram-iOS
+          ref: eb5ae67a32c6e8b936ca0e875f19f99251112f17
+          token: ${{ github.token }}
+          path: telegram-ios
+          submodules: false
+
+      - name: Initialize Telegram-iOS submodules
+        working-directory: telegram-ios
+        env:
+          GIT_TERMINAL_PROMPT: "0"
         run: |
-          # Clone the baseline first, then initialize submodules individually.
-          # The pinned Telegram-iOS tree references an rlottie commit that is no
-          # longer fetchable from TelegramMessenger/rlottie (upload-pack: not our ref).
-          git clone https://github.com/Swiftgram/Telegram-iOS.git telegram-ios
-          cd telegram-ios
-          git checkout --detach eb5ae67a32c6e8b936ca0e875f19f99251112f17
+          # Initialize submodules individually. The pinned tree references an
+          # rlottie commit that is no longer fetchable from TelegramMessenger/rlottie.
           git submodule sync --recursive
 
           while IFS= read -r module_entry; do
@@ -146,7 +154,17 @@ jobs:
           # Use the latest commit that is actually present in the official rlottie
           # repository, rather than the unreachable gitlink above.
           rm -rf submodules/rlottie/rlottie
-          git clone https://github.com/TelegramMessenger/rlottie.git submodules/rlottie/rlottie
+          for attempt in 1 2 3; do
+            if GIT_TERMINAL_PROMPT=0 git -c http.version=HTTP/1.1 clone https://github.com/TelegramMessenger/rlottie.git submodules/rlottie/rlottie; then
+              break
+            fi
+            rm -rf submodules/rlottie/rlottie
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::Unable to fetch TelegramMessenger/rlottie after 3 attempts"
+              exit 1
+            fi
+            sleep 5
+          done
           git -C submodules/rlottie/rlottie checkout --detach 67f103bc8b625f2a4a9e94f1d8c7bd84c5a08d1d
           echo "rlottie revision: $(git -C submodules/rlottie/rlottie rev-parse HEAD)"
 
