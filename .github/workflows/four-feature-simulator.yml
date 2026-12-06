@@ -3226,9 +3226,17 @@ jobs:
         working-directory: telegram-ios
         run: |
           set -euo pipefail
+          entitlements=$(find -L bazel-bin -type f -name 'TelegramEntitlements.entitlements' -print -quit)
+          if [ -z "$entitlements" ] || [ ! -s "$entitlements" ]; then
+            echo "::error::Generated TelegramEntitlements.entitlements was not found; refusing to create an AltStore IPA without its required capabilities."
+            find -L bazel-bin -type f -iname '*entitlement*' -print | head -50 || true
+            exit 1
+          fi
+          echo "Using portable entitlement input: $entitlements"
           python3 ../Scripts/package_altstore_ipa.py \
             ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa \
-            ci-artifacts/AyuGram-iOS-Plus-altstore.ipa
+            ci-artifacts/AyuGram-iOS-Plus-altstore.ipa \
+            --entitlements "$entitlements"
           test -s ci-artifacts/AyuGram-iOS-Plus-altstore.ipa
           test -s ci-artifacts/AyuGram-iOS-Plus-altstore.ipa.json
           ls -lh ci-artifacts/AyuGram-iOS-Plus-altstore.ipa*
