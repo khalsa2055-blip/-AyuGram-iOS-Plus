@@ -1,0 +1,76 @@
+name: AyuGram iOS Plus — AltStore Repackage (Existing Device Build)
+
+on:
+  push:
+    branches:
+      - feature/four-feature-integration
+    paths:
+      - '.github/workflows/altstore-repackage-existing.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  package-altstore:
+    name: Repackage known-good arm64 device IPA for AltStore
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Checkout packaging scripts
+        uses: actions/checkout@v5
+        with:
+          ref: feature/four-feature-integration
+
+      - name: Download the exact iLoader IPA tested in build #558
+        uses: actions/download-artifact@v4
+        with:
+          name: AyuGram-iOS-Plus-iLoader-arm64-558
+          path: ${{ runner.temp }}/ayugram-source
+          repository: ${{ github.repository }}
+          run-id: 46228078778
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify source IPA and create portable App Group entitlements
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_ipa="$(find "${RUNNER_TEMP}/ayugram-source" -type f -name '*.ipa' -print -quit)"
+          test -n "$source_ipa" && test -s "$source_ipa"
+          echo "Using known-good source IPA: $source_ipa"
+          mkdir -p "${RUNNER_TEMP}/ayugram-output"
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          path = Path("${RUNNER_TEMP}/ayugram-portable-entitlements.plist")
+          entitlements = {
+              "com.apple.security.application-groups": [
+                  "group.org.ayugram.iosplus"
+              ]
+          }
+          path.write_bytes(plistlib.dumps(entitlements, fmt=plistlib.FMT_XML, sort_keys=True))
+          check = plistlib.loads(path.read_bytes())
+          assert check == entitlements
+          assert "application-identifier" not in check
+          print("Created portable App Group entitlement input:", path)
+          PY
+
+          python3 -m py_compile Scripts/package_altstore_ipa.py
+          python3 Scripts/package_altstore_ipa.py \
+            "$source_ipa" \
+            "${RUNNER_TEMP}/ayugram-output/AyuGram-iOS-Plus-AltStore-arm64-repack-558.ipa" \
+            --entitlements "${RUNNER_TEMP}/ayugram-portable-entitlements.plist"
+
+          shasum -a 256 "${RUNNER_TEMP}/ayugram-output/"*
+          ls -lh "${RUNNER_TEMP}/ayugram-output/"
+
+      - name: Upload diagnostic AltStore IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AyuGram-iOS-Plus-AltStore-arm64-Repack-558
+          path: |
+            ${{ runner.temp }}/ayugram-output/*.ipa
+            ${{ runner.temp }}/ayugram-output/*.ipa.json
+          if-no-files-found: error
+          retention-days: 30
