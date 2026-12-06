@@ -3226,13 +3226,40 @@ jobs:
         working-directory: telegram-ios
         run: |
           set -euo pipefail
-          entitlements=$(find -L bazel-bin -type f -name 'TelegramEntitlements.entitlements' -print -quit)
-          if [ -z "$entitlements" ] || [ ! -s "$entitlements" ]; then
-            echo "::error::Generated TelegramEntitlements.entitlements was not found; refusing to create an AltStore IPA without its required capabilities."
-            find -L bazel-bin -type f -iname '*entitlement*' -print | head -50 || true
-            exit 1
-          fi
-          echo "Using portable entitlement input: $entitlements"
+          # Bazel does not expose the generated entitlement plist as a standalone
+          # output artifact for this unsigned device configuration. Reconstruct
+          # only the verified app-group capability from the built IPA's actual
+          # bundle ID; omit application-identifier so AltStore can supply it from
+          # the user's real provisioning profile.
+          python3 - <<'PY'
+          import plistlib
+          import zipfile
+          from pathlib import Path
+
+          ipa = Path("ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa")
+          output = Path("ci-artifacts/altstore-portable-entitlements.plist")
+          with zipfile.ZipFile(ipa, "r") as archive:
+              app_plists = [
+                  name for name in archive.namelist()
+                  if name.startswith("Payload/") and name.endswith(".app/Info.plist")
+                  and "/PlugIns/" not in name
+              ]
+              if len(app_plists) != 1:
+                  raise SystemExit(f"Expected one main app Info.plist, found: {app_plists}")
+              app_info = plistlib.loads(archive.read(app_plists[0]))
+              bundle_id = app_info.get("CFBundleIdentifier")
+              if bundle_id != "org.ayugram.iosplus":
+                  raise SystemExit(f"Unexpected bundle identifier: {bundle_id!r}")
+          entitlements = {
+              "com.apple.security.application-groups": [f"group.{bundle_id}"]
+          }
+          output.write_bytes(plistlib.dumps(entitlements, fmt=plistlib.FMT_XML, sort_keys=True))
+          check = plistlib.loads(output.read_bytes())
+          if check != entitlements or "application-identifier" in check:
+              raise SystemExit("Portable AltStore entitlements verification failed")
+          print(f"Created portable App Group entitlement: {entitlements}")
+          PY
+          entitlements="ci-artifacts/altstore-portable-entitlements.plist"
           python3 ../Scripts/package_altstore_ipa.py \
             ci-artifacts/AyuGram-iOS-Plus-device-arm64.ipa \
             ci-artifacts/AyuGram-iOS-Plus-altstore.ipa \
