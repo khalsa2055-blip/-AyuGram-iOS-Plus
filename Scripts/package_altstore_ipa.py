@@ -111,6 +111,22 @@ def main() -> int:
         ]
         if remaining_extensions:
             raise SystemExit(f"AltStore IPA still contains extensions: {remaining_extensions}")
+
+        # AltStore currently enumerates every direct child under PlugIns and
+        # attempts to provision it as an app extension. A leftover resource
+        # .bundle there can fail profile lookup even though it is not an appex.
+        plug_ins_prefix = app_root + "/PlugIns/"
+        plug_ins_children = sorted({
+            PurePosixPath(n[len(plug_ins_prefix):]).parts[0]
+            for n in output_names
+            if n.startswith(plug_ins_prefix) and n != plug_ins_prefix
+        })
+        if plug_ins_children:
+            raise SystemExit(
+                "AltStore cannot safely process non-appex children under PlugIns. "
+                "Move these resources to a supported location without deleting them: "
+                + ", ".join(plug_ins_children[:20])
+            )
         output_info = plistlib.loads(check.read(app_plist))
         if output_info.get("CFBundleIdentifier") != EXPECTED_BUNDLE_ID:
             raise SystemExit("Output main app bundle ID changed")
