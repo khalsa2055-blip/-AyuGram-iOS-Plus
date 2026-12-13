@@ -1224,7 +1224,7 @@ settings_before_action = r'''        if message.effectiveMedia.contains(where: {
             if media is TelegramMediaImage { return true }
             if let file = media as? TelegramMediaFile { return file.isVideo }
             return false
-        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }) {
+        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {
             actions.append(.action(ContextMenuActionItem(text: "Before", icon: { theme in
                 return generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
@@ -1246,7 +1246,7 @@ settings_before_action = r'''        if message.effectiveMedia.contains(where: {
                               let path = revision.mediaPath,
                               FileManager.default.fileExists(atPath: path),
                               let preview = AyuGramOriginalMediaPreviewController(message: revision) else {
-                            controllerInteraction.displayUndo(.info(title: nil, text: "Original media was not cached before the edit.", timeout: 2.0, customUndoText: nil))
+                            controllerInteraction.displayUndo(.info(title: nil, text: "No original media was saved for this edit. Before only works for edits captured while edit-history saving was enabled.", timeout: 2.0, customUndoText: nil))
                             return
                         }
                         let previewNavigation = UINavigationController(rootViewController: preview)

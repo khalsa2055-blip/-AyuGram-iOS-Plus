@@ -132,8 +132,7 @@ block = source[edit_start:edit_end]
 new_capture = r'''case let .EditMessage(id, message):
                 var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
                 if let previousMessage = transaction.getMessage(id),
-                   let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first,
-                   !editedAttribute.isHidden {
+                   let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first {
                     var mediaCapture: AyuMessageMediaCapture?
                     var mediaResources: [AyuGramBeforeMediaResource] = []
                     if !previousMessage.isCopyProtected(), !previousMessage.containsSecretMedia {
@@ -305,6 +304,8 @@ if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 2:
     raise SystemExit("Expected one preferred photo resource and one video resource branch")
 if final_block.count("senderName: senderName") != 2:
     raise SystemExit("Pre-edit sender name must reach both asynchronous and immediate history paths")
+if "!editedAttribute.isHidden" in final_block:
+    raise SystemExit("Before must archive edits even when Telegram hides the edited timestamp")
 if "completedResourcePath(" in final_block or "fileExists(atPath:" in final_block:
     raise SystemExit("Before still incorrectly requires media to be cached before the edit")
 if "mediaBox.fetchedResource" in final_block:
@@ -322,6 +323,7 @@ if capture_start < 0 or release_call <= capture_start:
 if verified.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before typed media resource model missing or duplicated")
 
+print("PASS: Before archives edits even when Telegram hides the edited timestamp.")
 print("PASS: Before keeps the original Telegram MediaReference for photo/video resources.")
 print("PASS: MediaBox fetch supplies Telegram's cloud reference info and content type.")
 print("PASS: pre-edit sender metadata is preserved by both immediate and asynchronous capture paths.")
