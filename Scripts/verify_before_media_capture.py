@@ -166,8 +166,10 @@ require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }
         "message-menu Before must stay visible in copy-protected groups/channels while excluding secret media")
 require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia {' in menu,
         "gallery Before must use the same copy-protection policy")
-require("!message.isCopyProtected()" not in menu,
-        "Before entry points must not hide solely because copy protection is enabled")
+require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {' not in menu,
+        "message-menu Before must not include the old copy-protection gate")
+require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && !isCopyProtected {' not in menu,
+        "gallery Before must not include the old copy-protection gate")
 require("No original media was saved for this edit" in menu,
         "the final menu must show the accurate missing-original diagnostic")
 require("Original media was not cached before the edit." not in menu,
@@ -204,6 +206,15 @@ require("AyuGramOriginalMediaPreviewController(url:" not in menu,
 # Regression guards: Before must stay separate from deletion and Manual Save.
 require("_internal_captureDeletedMessages(" in delete, "deleted-message capture route remains")
 require("public static func captureDeleted(" in capture, "deleted-message capture service remains")
+deleted_helper_start = delete.find("public func _internal_captureDeletedMessages(")
+deleted_helper_end = delete.find("public func _internal_deleteMessages(", deleted_helper_start)
+require(deleted_helper_start >= 0 and deleted_helper_end > deleted_helper_start,
+        "deleted-message capture helper boundaries")
+deleted_helper = delete[deleted_helper_start:deleted_helper_end]
+require("let messages = resolvedMessages.filter { !$0.containsSecretMedia }" in deleted_helper,
+        "deleted History must continue to capture non-secret media")
+require("isCopyProtected()" not in deleted_helper,
+        "deleted History copy-protection behavior must remain unchanged")
 require('AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "king")' in capture,
         "Manual Save remains routed to saved/king")
 require("AyuGramBeforeMediaResource" not in delete,
@@ -211,6 +222,7 @@ require("AyuGramBeforeMediaResource" not in delete,
 
 print("PASS: hidden edited timestamps do not suppress Before media capture.")
 print("PASS: copy-protected groups/channels retain Before; secret media remains excluded.")
+print("PASS: deleted-message capture keeps its existing copy-protected-media policy unchanged.")
 print("PASS: Before preserves the old author's display name for users, groups and channels.")
 print("PASS: Before selects the pre-edit photo/video even when not cached locally.")
 print("PASS: MediaBox receives Telegram's original media reference and content type.")
