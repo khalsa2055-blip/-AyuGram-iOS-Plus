@@ -160,6 +160,10 @@ require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
         "exactly two Before entry points")
 require("!message.containsSecretMedia" in menu and "!message.isCopyProtected()" in menu,
         "message-menu Before must not appear for media types the capture path intentionally excludes")
+require("No original media was saved for this edit" in menu,
+        "the final menu must show the accurate missing-original diagnostic")
+require("Original media was not cached before the edit." not in menu,
+        "the final menu must not retain the outdated missing-cache message")
 for marker in (
     "savedRevisions.first(where: { revision in",
     "values.first(where: { revision in",

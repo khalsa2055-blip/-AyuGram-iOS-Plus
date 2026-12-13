@@ -1270,6 +1270,23 @@ if message_before_marker not in menu:
 elif menu.count('ContextMenuActionItem(text: "Before"') < 2:
     raise SystemExit("Before message-menu marker exists but its action is incomplete")
 
+# The base AyuGram patch may already contain the message-menu Before row. Apply
+# the eligibility and diagnostic fixes to the final menu source as well as to
+# the insertion template above, so an existing row cannot bypass these changes.
+old_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }) {'
+new_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {'
+if old_message_before_guard in menu:
+    menu = replace_once(menu, old_message_before_guard, new_message_before_guard, "existing Before message-menu eligibility")
+elif new_message_before_guard not in menu:
+    raise SystemExit("Before message-menu eligibility guard is missing")
+
+old_before_diagnostic = "Original media was not cached before the edit."
+new_before_diagnostic = "No original media was saved for this edit. Before only works for edits captured while edit-history saving was enabled."
+if old_before_diagnostic in menu:
+    menu = replace_once(menu, old_before_diagnostic, new_before_diagnostic, "existing Before missing-media diagnostic")
+elif new_before_diagnostic not in menu:
+    raise SystemExit("Before missing-media diagnostic is missing")
+
 if "AyuGramOriginalPreviewController" in menu or "AyuGramOriginalPreviewItem" in menu:
     raise SystemExit("Legacy unfiltered Before action remains in the message menu")
 if 'ContextMenuActionItem(text: "قبل"' in menu:
