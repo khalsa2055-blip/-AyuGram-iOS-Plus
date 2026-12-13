@@ -135,7 +135,7 @@ new_capture = r'''case let .EditMessage(id, message):
                    let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first {
                     var mediaCapture: AyuMessageMediaCapture?
                     var mediaResources: [AyuGramBeforeMediaResource] = []
-                    if !previousMessage.isCopyProtected(), !previousMessage.containsSecretMedia {
+                    if !previousMessage.containsSecretMedia {
                         var resourceInfos: [AyuMediaResourceInfo] = []
                         let messageReference = MessageReference(previousMessage)
                         for media in previousMessage.effectiveMedia {
@@ -306,6 +306,10 @@ if final_block.count("senderName: senderName") != 2:
     raise SystemExit("Pre-edit sender name must reach both asynchronous and immediate history paths")
 if "!editedAttribute.isHidden" in final_block:
     raise SystemExit("Before must archive edits even when Telegram hides the edited timestamp")
+if "previousMessage.isCopyProtected()" in final_block:
+    raise SystemExit("Before must follow deleted-History policy for copy-protected groups/channels")
+if "!previousMessage.containsSecretMedia" not in final_block:
+    raise SystemExit("Before must continue excluding secret media")
 if "completedResourcePath(" in final_block or "fileExists(atPath:" in final_block:
     raise SystemExit("Before still incorrectly requires media to be cached before the edit")
 if "mediaBox.fetchedResource" in final_block:
@@ -324,6 +328,7 @@ if verified.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before typed media resource model missing or duplicated")
 
 print("PASS: Before archives edits even when Telegram hides the edited timestamp.")
+print("PASS: Before follows deleted-History policy for copy-protected groups/channels while excluding secret media.")
 print("PASS: Before keeps the original Telegram MediaReference for photo/video resources.")
 print("PASS: MediaBox fetch supplies Telegram's cloud reference info and content type.")
 print("PASS: pre-edit sender metadata is preserved by both immediate and asynchronous capture paths.")

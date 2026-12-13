@@ -74,6 +74,10 @@ require(edit_block.count("senderName: senderName") == 2,
         "both asynchronous and immediate Before capture paths preserve the pre-edit sender")
 require("!editedAttribute.isHidden" not in edit_block,
         "hidden edited timestamps must not suppress original-media capture")
+require("previousMessage.isCopyProtected()" not in edit_block,
+        "Before must use the same copy-protection policy as deleted-message History")
+require("!previousMessage.containsSecretMedia" in edit_block,
+        "Before must continue excluding secret media")
 # The fetch helper must use Telegram's original message reference info so expired
 # file references can be revalidated by the same code path as normal media loads.
 model_start = state.find("private struct AyuGramBeforeMediaResource")
@@ -158,8 +162,12 @@ for marker in (
 # Both Before entry points must select an existing archived media file.
 require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
         "exactly two Before entry points")
-require("!message.containsSecretMedia" in menu and "!message.isCopyProtected()" in menu,
-        "message-menu Before must not appear for media types the capture path intentionally excludes")
+require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia {' in menu,
+        "message-menu Before must stay visible in copy-protected groups/channels while excluding secret media")
+require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia {' in menu,
+        "gallery Before must use the same copy-protection policy")
+require("!message.isCopyProtected()" not in menu,
+        "Before entry points must not hide solely because copy protection is enabled")
 require("No original media was saved for this edit" in menu,
         "the final menu must show the accurate missing-original diagnostic")
 require("Original media was not cached before the edit." not in menu,
@@ -202,6 +210,7 @@ require("AyuGramBeforeMediaResource" not in delete,
         "Before-only resource selection must not alter DeleteMessages")
 
 print("PASS: hidden edited timestamps do not suppress Before media capture.")
+print("PASS: copy-protected groups/channels retain Before; secret media remains excluded.")
 print("PASS: Before preserves the old author's display name for users, groups and channels.")
 print("PASS: Before selects the pre-edit photo/video even when not cached locally.")
 print("PASS: MediaBox receives Telegram's original media reference and content type.")
