@@ -93,17 +93,28 @@ for marker in (
     "reference: value.reference",
     "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
     "contentType: value.contentType",
+    "mediaBox.keepResource(id: value.resource.id).start()",
     "mediaBox.fetchedResource(value.resource, parameters: fetchParameters)",
     "error: { _ in",
     "completed: {",
     "postbox.transaction { transaction in",
     "AyuGramCaptureService.captureEdited(",
+    "retainedResources.forEach { $0.dispose() }",
+    "releaseRetainedResources()",
     ".startStandalone(",
 ):
     require(marker in helper, f"Telegram fetch helper marker {marker!r}")
 require("info: nil" not in helper, "cloud reference info must not be omitted")
 require("saveMessagesHistory == true" in helper,
         "disabled edit history must not trigger background media downloads")
+keep_start = helper.find("let retainedResources = resources.map")
+fetch_start = helper.find("mediaBox.fetchedResource(value.resource, parameters: fetchParameters)")
+capture_start = helper.find("AyuGramCaptureService.captureEdited(")
+release_call = helper.find("releaseRetainedResources()", capture_start)
+require(keep_start >= 0 and fetch_start > keep_start,
+        "old MediaBox resources must be pinned before the fetch can race with message cleanup")
+require(capture_start >= 0 and release_call > capture_start,
+        "MediaBox resource pins must remain alive until the archive transaction completes")
 require("fetchNextResource(index + 1)" in helper,
         "a failed fetch must not block preserving the text/edit row")
 

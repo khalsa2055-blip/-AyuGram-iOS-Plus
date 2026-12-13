@@ -49,6 +49,17 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         return
     }
 
+    // Pin the old Telegram media before the message update can release its
+    // MediaBox reference. keepResource() is serialized on MediaBox.dataQueue,
+    // ahead of both the fetch request and Telegram's later resource cleanup.
+    let retainedResources = resources.map { value in
+        mediaBox.keepResource(id: value.resource.id).start()
+    }
+
+    func releaseRetainedResources() {
+        retainedResources.forEach { $0.dispose() }
+    }
+
     func persistSnapshot() {
         let _ = postbox.transaction { transaction in
             AyuGramCaptureService.captureEdited(
@@ -60,6 +71,8 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
                 senderName: senderName,
                 editDate: editDate
             )
+            // archive() has copied the completed source files at this point.
+            releaseRetainedResources()
         }.startStandalone()
     }
 
@@ -298,12 +311,21 @@ if "mediaBox.fetchedResource" in final_block:
     raise SystemExit("MediaBox network fetch must stay outside the Postbox update transaction")
 if verified.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
     raise SystemExit("Before async fetch helper missing or duplicated")
+keep_start = helper_source.find("let retainedResources = resources.map")
+fetch_start = helper_source.find("mediaBox.fetchedResource(value.resource, parameters: fetchParameters)")
+capture_start = helper_source.find("AyuGramCaptureService.captureEdited(")
+release_call = helper_source.find("releaseRetainedResources()", capture_start)
+if keep_start < 0 or fetch_start <= keep_start:
+    raise SystemExit("Before must pin original MediaBox resources before starting the fetch")
+if capture_start < 0 or release_call <= capture_start:
+    raise SystemExit("Before must keep original resources until the archive transaction finishes")
 if verified.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before typed media resource model missing or duplicated")
 
 print("PASS: Before keeps the original Telegram MediaReference for photo/video resources.")
 print("PASS: MediaBox fetch supplies Telegram's cloud reference info and content type.")
 print("PASS: pre-edit sender metadata is preserved by both immediate and asynchronous capture paths.")
+print("PASS: old MediaBox resources are pinned before cleanup and released after archival.")
 print("PASS: fetch runs outside the edit transaction; the pre-edit Message is retained.")
 print("PASS: the edit snapshot is appended in a fresh Postbox transaction after fetch completion.")
 print("PASS: deleted-message capture and Manual Save code are not changed.")
