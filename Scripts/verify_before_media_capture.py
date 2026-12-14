@@ -95,12 +95,15 @@ for marker in (
     "senderName: senderName",
     "contentType: MediaResourceUserContentType",
     "resources: [AyuGramBeforeMediaResource]",
-    "TelegramCloudMediaResourceFetchInfo(",
+    "fetchedMediaResource(",
+    "userLocation: .peer(message.id.peerId)",
+    "userContentType: value.contentType",
     "reference: value.reference",
-    "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
-    "contentType: value.contentType",
+    "preferBackgroundReferenceRevalidation: false",
+    "continueInBackground: false",
+    "retry(2.0, maxDelay: 10.0, onQueue: Queue.concurrentDefaultQueue())",
     "mediaBox.keepResource(id: value.resource.id).start()",
-    "mediaBox.fetchedResource(value.resource, parameters: fetchParameters)",
+    "fetchSignal.startStandalone(",
     "error: { _ in",
     "completed: {",
     "postbox.transaction { transaction in",
@@ -111,6 +114,8 @@ for marker in (
 ):
     require(marker in helper, f"Telegram fetch helper marker {marker!r}")
 require("info: nil" not in helper, "cloud reference info must not be omitted")
+require("tag: nil" not in helper and "isRandomAccessAllowed: false" not in helper,
+        "Before must not bypass Telegram's standard media-fetch parameters")
 require("saveMessagesHistory == true" in helper,
         "disabled edit history must not trigger background media downloads")
 keep_start = helper.find("let retainedResources = resources.map")
@@ -225,7 +230,8 @@ print("PASS: copy-protected groups/channels retain Before; secret media remains 
 print("PASS: deleted-message capture keeps its existing copy-protected-media policy unchanged.")
 print("PASS: Before preserves the old author's display name for users, groups and channels.")
 print("PASS: Before selects the pre-edit photo/video even when not cached locally.")
-print("PASS: MediaBox receives Telegram's original media reference and content type.")
+print("PASS: Before uses Telegram's standard media fetch wrapper and peer location.")
+print("PASS: failed media fetches receive bounded retries before the revision is persisted.")
 print("PASS: fetch runs outside the update transaction and persists the old snapshot afterward.")
 print("PASS: both Before UI entry points resolve an existing saved media file.")
 print("PASS: Before Save copies the captured original to saved/king through the existing archive API.")
