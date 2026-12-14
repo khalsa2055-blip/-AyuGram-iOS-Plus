@@ -83,19 +83,17 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         }
 
         let value = resources[index]
-        let fetchParameters = MediaResourceFetchParameters(
-            tag: nil,
-            info: TelegramCloudMediaResourceFetchInfo(
-                reference: value.reference,
-                preferBackgroundReferenceRevalidation: false,
-                continueInBackground: false
-            ),
-            location: MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id),
-            contentType: value.contentType,
-            isRandomAccessAllowed: false
+        let fetchSignal = fetchedMediaResource(
+            mediaBox: mediaBox,
+            userLocation: .peer(message.id.peerId),
+            userContentType: value.contentType,
+            reference: value.reference,
+            preferBackgroundReferenceRevalidation: false,
+            continueInBackground: false
         )
+        |> retry(2.0, maxDelay: 10.0, onQueue: Queue.concurrentDefaultQueue())
 
-        mediaBox.fetchedResource(value.resource, parameters: fetchParameters).startStandalone(
+        fetchSignal.startStandalone(
             next: { _ in },
             error: { _ in
                 // Keep the text/edit row even when one resource cannot be downloaded.
@@ -269,11 +267,14 @@ for required in (
     "contentType: MediaResourceUserContentType",
     "senderName: String?",
     "senderName: senderName",
-    "TelegramCloudMediaResourceFetchInfo(",
+    "fetchedMediaResource(",
+    "userLocation: .peer(message.id.peerId)",
+    "userContentType: value.contentType",
     "reference: value.reference",
-    "MediaResourceStorageLocation(peerId: message.id.peerId, messageId: message.id)",
-    "contentType: value.contentType",
-    "mediaBox.fetchedResource(value.resource, parameters: fetchParameters)",
+    "preferBackgroundReferenceRevalidation: false",
+    "continueInBackground: false",
+    "retry(2.0, maxDelay: 10.0, onQueue: Queue.concurrentDefaultQueue())",
+    "fetchSignal.startStandalone(",
     "postbox.transaction { transaction in",
     "AyuGramCaptureService.captureEdited(",
     ".startStandalone(",
