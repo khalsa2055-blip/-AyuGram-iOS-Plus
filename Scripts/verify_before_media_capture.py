@@ -201,10 +201,10 @@ require('let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? ba
 # Both UI entry points must inspect the newest edit, not fall back to an older successful revision.
 require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
         "exactly two Before entry points")
-require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia {' in menu,
-        "message-menu Before stays available in protected groups while excluding secret media")
-require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia {' in menu,
-        "gallery Before uses the same secret-media policy")
+require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {' in menu,
+        "message-menu Before stays available in protected groups only while edit-history capture is enabled")
+require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {' in menu,
+        "gallery Before uses the same setting and secret-media policy")
 require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {' not in menu,
         "message-menu Before must not contain the old copy-protection gate")
 require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && !isCopyProtected {' not in menu,
@@ -213,7 +213,7 @@ require("values.first(where:" not in menu and "savedRevisions.first(where:" not 
         "Before must not silently show an older edit when the newest media failed")
 require("values.first" in menu and "savedRevisions.first" in menu,
         "both UI entry points must resolve the newest revision first")
-require("The latest original media could not be saved" in menu,
+require("The latest original media is unavailable" in menu,
         "missing latest media must show an accurate fetch/archive diagnostic")
 require("Original media was not cached before the edit." not in menu,
         "the outdated cache-only diagnostic must be absent")
