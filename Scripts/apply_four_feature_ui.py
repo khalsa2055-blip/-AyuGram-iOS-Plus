@@ -1269,7 +1269,7 @@ elif menu.count('ContextMenuActionItem(text: "Before"') < 2:
 # The base AyuGram patch may already contain the message-menu Before row. Apply
 # the eligibility and diagnostic fixes to the final menu source as well as to
 # the insertion template above, so an existing row cannot bypass these changes.
-new_message_before_guard = '        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,\\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
+new_message_before_guard = '        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
 if new_message_before_guard not in menu:
     if 'message.effectiveMedia.contains(where: { media in' in menu and 'ContextMenuActionItem(text: "Before"' in menu:
         raise SystemExit("Before message-menu must not require media to remain on the current edited message")
