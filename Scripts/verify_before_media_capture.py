@@ -28,6 +28,7 @@ settings_store = settings_store_path.read_text(encoding="utf-8")
 menu = menu_path.read_text(encoding="utf-8")
 delete = delete_path.read_text(encoding="utf-8")
 request_edit = request_edit_path.read_text(encoding="utf-8")
+request_edit = request_edit_path.read_text(encoding="utf-8")
 
 
 def require(condition: bool, message: str) -> None:
@@ -170,6 +171,74 @@ require("fetchNextResource(index + 1)" not in helper.split("error: { _ in", 1)[1
         "failed media fetch must abort instead of silently skipping the resource")
 require("fetchNextResource(index + 1)" in helper.split("completed:", 1)[1],
         "successful resources must advance through all media parts")
+
+# Local edits use RequestEditMessage, which applies the RPC response to Postbox
+# directly before AccountStateManager replays the same update. Original resources
+# must therefore be fetched and pinned before the RPC response replaces the message.
+require("import AyuGramIOS" in request_edit,
+        "TelegramCore RequestEditMessage must be connected to AyuGram")
+request_helper_start = request_edit.find("private func ayuGramPrepareRequestEditMedia(")
+request_helper_end = request_edit.find("private func requestEditMessageInternal(", request_helper_start)
+require(request_helper_start >= 0 and request_helper_end > request_helper_start,
+        "RequestEditMessage pre-edit media preparation helper boundaries")
+request_helper = request_edit[request_helper_start:request_helper_end]
+for marker in (
+    "AyuGramRequestEditMediaPreparation",
+    "AyuGramRequestEditMediaResource",
+    "message.containsSecretMedia",
+    "image.representations.sorted(by:",
+    "image.videoRepresentations",
+    "image.video",
+    "file.isVideo",
+    "ImageMediaReference",
+    "FileMediaReference",
+    "reference: value.reference",
+    "fetchedMediaResource(",
+    "retryOnError: { _ in true }",
+    "maxRetries: 3",
+    "postbox.mediaBox.keepResource(id: value.resource.id).start()",
+    "combineLatest(fetchSignals)",
+):
+    require(marker in request_helper, f"RequestEditMessage prefetch marker {marker!r}")
+
+request_internal = request_edit[request_helper_end:]
+prepare_call = request_internal.find("let beforeEditPreparation = ayuGramPrepareRequestEditMedia(")
+request_rpc = request_internal.find("let editResponseSignal = network.request(Api.functions.messages.editMessage(")
+request_join = request_internal.find("combineLatest(beforeEditPreparation.fetchSignal")
+require(prepare_call >= 0 and request_rpc > prepare_call and request_join > request_rpc,
+        "original media prefetch must start before the local edit RPC and gate Postbox replacement")
+require("beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in }" in request_internal,
+        "prefetch and edit RPC signals must use a compatible error type")
+require("beforeEditPreparation.retainedResources.forEach { $0.dispose() }" in request_internal
+        and "|> afterDisposed {" in request_internal,
+        "local RequestEdit resources must stay pinned through response application and then release")
+
+edit_response_start = request_internal.find("case .updateEditMessage(let data):")
+edit_response_end = request_internal.find("case .updateNewMessage(let data):", edit_response_start)
+channel_response_start = request_internal.find("case .updateEditChannelMessage(let data):")
+channel_response_end = request_internal.find("case .updateNewChannelMessage(let data):", channel_response_start)
+require(edit_response_start >= 0 and edit_response_end > edit_response_start,
+        "local user/bot EditMessage RPC response boundary")
+require(channel_response_start >= 0 and channel_response_end > channel_response_start,
+        "local channel EditMessage RPC response boundary")
+for label, block in (
+    ("updateEditMessage", request_internal[edit_response_start:edit_response_end]),
+    ("updateEditChannelMessage", request_internal[channel_response_start:channel_response_end]),
+):
+    capture_at = block.find("ayuGramCaptureRequestEditSnapshot(")
+    replacement_at = block.find("return .update(message.withUpdatedLocalTags")
+    require(capture_at >= 0 and replacement_at > capture_at,
+            f"{label} must capture its old Message before replacing Postbox media")
+    require("mediaCapture: beforeEditPreparation.mediaCapture" in block,
+            f"{label} must use the original resource references prepared before the RPC")
+require(request_edit.count("ayuGramCaptureRequestEditSnapshot(") == 3,
+        "one local pre-edit capture helper and exactly two RPC update call sites")
+
+# AccountStateManager may replay the same local RPC update after RequestEditMessage
+# already committed it. That path must ignore an identical current/new revision.
+require("areMediaArraysEqual(previousMessage.effectiveMedia, message.media)" in edit_block
+        and "editedAttribute.date >" in edit_block,
+        "state-manager replay must deduplicate a local edit already committed by RequestEditMessage")
 
 # Local edits use RequestEditMessage, which applies the RPC response to Postbox
 # directly before AccountStateManager replays the same update. Original resources
