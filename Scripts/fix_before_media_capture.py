@@ -177,6 +177,7 @@ block = source[edit_start:edit_end]
 new_capture = r'''case let .EditMessage(id, message):
                 var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
                 if let previousMessage = transaction.getMessage(id),
+                   !previousMessage.containsSecretMedia,
                    let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first,
                    (previousMessage.text != message.text
                        || !areMediaArraysEqual(previousMessage.effectiveMedia, message.media)
@@ -415,6 +416,8 @@ if "!editedAttribute.isHidden" in final_block:
     raise SystemExit("Before must archive edits even when Telegram hides the edited timestamp")
 if "areMediaArraysEqual(previousMessage.effectiveMedia, message.media)" not in final_block:
     raise SystemExit("State-manager replay must skip an edit already committed by RequestEditMessage")
+if "!previousMessage.containsSecretMedia" not in final_block:
+    raise SystemExit("Secret-media edits must be excluded from remote Before capture")
 if "previousMessage.isCopyProtected()" in final_block:
     raise SystemExit("Before must follow deleted-History policy for copy-protected groups/channels")
 if "!previousMessage.containsSecretMedia" not in final_block:
@@ -618,6 +621,9 @@ private func ayuGramCaptureRequestEditSnapshot(
     mediaCapture: AyuMessageMediaCapture?,
     accountID: Int64
 ) {
+    guard !previousMessage.containsSecretMedia else {
+        return
+    }
     let previousEditDate = previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
     let updatedEditDate = updatedMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
     guard previousMessage.text != updatedMessage.text
@@ -772,6 +778,8 @@ for marker in (
         raise SystemExit(f"RequestEditMessage pre-edit capture marker missing: {marker}")
 if request_source.count("ayuGramCaptureRequestEditSnapshot(") != 3:
     raise SystemExit("RequestEditMessage must call pre-edit capture for both updateEdit paths exactly once")
+if "guard !previousMessage.containsSecretMedia else {" not in request_source:
+    raise SystemExit("Local RequestEdit capture must skip secret-media messages entirely")
 request_edit_path.write_text(request_source, encoding="utf-8")
 print("Applied pre-edit media fetch to Telegram's local RequestEditMessage path.")
 print("Verified original media fetch starts before RPC completion and capture runs before Postbox replacement.")
