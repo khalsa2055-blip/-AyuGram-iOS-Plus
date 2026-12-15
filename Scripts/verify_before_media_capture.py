@@ -106,6 +106,7 @@ for marker in (
     "delayIncrement: 2.0",
     "maxDelay: 10.0",
     "maxRetries: 3",
+    "guard settingsStore?.settings.saveMessagesHistory == true else {",
     "mediaBox.keepResource(id: value.resource.id).start()",
     "completedResourcePath(value.resource)",
     "FileManager.default.fileExists(atPath: path)",
