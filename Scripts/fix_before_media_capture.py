@@ -144,7 +144,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
     fetchNextResource(0)
 }
 
-'''''
+'''
 if helper not in source:
     if source.count(helper_marker) != 1:
         raise SystemExit("Before async helper insertion anchor is not unique")
@@ -356,8 +356,8 @@ for required in (
         raise SystemExit(f"Before edit hook verification missing: {required}")
 if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 2:
     raise SystemExit("Expected one preferred photo resource and one video resource branch")
-if final_block.count("senderName: senderName") != 2:
-    raise SystemExit("Pre-edit sender name must reach both asynchronous and immediate history paths")
+if final_block.count("senderName: senderName") != 1 or final_block.count("fromName: senderName") != 1:
+    raise SystemExit("Pre-edit sender name must reach both pending and immediate history snapshots")
 if "!editedAttribute.isHidden" in final_block:
     raise SystemExit("Before must archive edits even when Telegram hides the edited timestamp")
 if "previousMessage.isCopyProtected()" in final_block:
