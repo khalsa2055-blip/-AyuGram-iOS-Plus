@@ -635,7 +635,7 @@ if "let duplicate = deleted && state.messages.contains" not in store_text:
     raise SystemExit("Edited revisions must be kept even when timestamps/text match")
 if "public static func updateEditedMedia(" not in store_text:
     raise SystemExit("Postbox History cannot attach asynchronously archived media to its reserved revision")
-if "existing.fakeID == fakeID && !$0.isDeleted" not in store_text:
+if "state.messages.firstIndex(where: { $0.fakeID == fakeID && !$0.isDeleted })" not in store_text:
     raise SystemExit("Edited-media update must target only the reserved non-deleted revision")
 for required in ('revisionKey: "deleted"', 'revisionKey: "manual-\\(UUID().uuidString)"', 'revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"'):
     if required not in capture_text:
