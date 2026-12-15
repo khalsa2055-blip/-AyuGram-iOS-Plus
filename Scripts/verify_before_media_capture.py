@@ -179,6 +179,15 @@ require("state.messages.firstIndex(where: { $0.fakeID == fakeID && !$0.isDeleted
         "asynchronous media update must target exactly its own non-deleted row")
 require("let duplicate = deleted && state.messages.contains" in store,
         "same-second edited revisions must not be deduplicated as duplicate deletions")
+clear_start = store.find("public static func clearAll(")
+clear_end = store.find("private static func append(", clear_start)
+require(clear_start >= 0 and clear_end > clear_start,
+        "History clearAll method boundaries")
+clear_body = store[clear_start:clear_end]
+require("var state = read(transaction: transaction)" in clear_body
+        and "state.messages.removeAll()" in clear_body
+        and "AyuPostboxHistoryState()" not in clear_body,
+        "clearing History must not recycle a fakeID still held by an async Before download")
 revisions_start = store.find("public static func revisions(")
 revisions_end = store.find("public static func appendDeleted", revisions_start)
 require(revisions_start >= 0 and revisions_end > revisions_start, "revision query boundaries")
