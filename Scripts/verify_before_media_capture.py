@@ -246,8 +246,13 @@ for label, block in (
             f"{label} must capture its old Message before replacing Postbox media")
     require("mediaCapture: beforeEditPreparation.mediaCapture" in block,
             f"{label} must use the original resource references prepared before the RPC")
-require(request_edit.count("ayuGramCaptureRequestEditSnapshot(") == 3,
-        "one local pre-edit capture helper and exactly two RPC update call sites")
+require(request_edit.count("private func ayuGramCaptureRequestEditSnapshot(") == 1
+        and request_edit.count("ayuGramCaptureRequestEditSnapshot(") >= 3,
+        "one local pre-edit helper and both edit RPC capture call sites")
+require(request_internal[edit_response_start:edit_response_end].count("ayuGramCaptureRequestEditSnapshot(") == 1,
+        "updateEditMessage must capture exactly once")
+require(request_internal[channel_response_start:channel_response_end].count("ayuGramCaptureRequestEditSnapshot(") == 1,
+        "updateEditChannelMessage must capture exactly once")
 
 # AccountStateManager may replay the same local RPC update after RequestEditMessage
 # already committed it. That path must ignore an identical current/new revision.
