@@ -1222,11 +1222,7 @@ private extension DateFormatter {
 # Add the message-menu action independently of the preview-controller declaration.
 # The base patch already contains the controller and a separate gallery Before action,
 # so coupling this insertion to the class check silently omitted the message-menu item.
-settings_before_action = r'''        if message.effectiveMedia.contains(where: { media in
-            if media is TelegramMediaImage { return true }
-            if let file = media as? TelegramMediaFile { return file.isVideo }
-            return false
-        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,
+settings_before_action = r'''        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,
             AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {
             actions.append(.action(ContextMenuActionItem(text: "Before", icon: { theme in
                 return generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.actionSheet.primaryTextColor)
@@ -1273,15 +1269,11 @@ elif menu.count('ContextMenuActionItem(text: "Before"') < 2:
 # The base AyuGram patch may already contain the message-menu Before row. Apply
 # the eligibility and diagnostic fixes to the final menu source as well as to
 # the insertion template above, so an existing row cannot bypass these changes.
-old_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {'
-legacy_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }) {'
-new_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
-if old_message_before_guard in menu:
-    menu = replace_once(menu, old_message_before_guard, new_message_before_guard, "existing Before message-menu eligibility")
-elif legacy_message_before_guard in menu:
-    menu = replace_once(menu, legacy_message_before_guard, new_message_before_guard, "legacy Before message-menu eligibility")
-elif new_message_before_guard not in menu:
-    raise SystemExit("Before message-menu eligibility guard is missing")
+new_message_before_guard = '        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,\\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
+if new_message_before_guard not in menu:
+    if 'message.effectiveMedia.contains(where: { media in' in menu and 'ContextMenuActionItem(text: "Before"' in menu:
+        raise SystemExit("Before message-menu must not require media to remain on the current edited message")
+    raise SystemExit("Before message-menu visibility must be keyed to edited history, not current media")
 
 old_before_diagnostic = "Original media was not cached before the edit."
 new_before_diagnostic = "The latest original media is unavailable. Make sure Save edit history is enabled and the connection is active when the edit happens."
