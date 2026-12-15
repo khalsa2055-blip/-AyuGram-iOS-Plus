@@ -1120,7 +1120,7 @@ if chat_controller.count("ayuGramCanSendReactionsInCurrentChat()") < 3:
 # The gallery-level Before action is only meaningful for edited messages.
 # Hide it on untouched media rather than presenting an empty preview action.
 gallery_before_guard = 'if !message.containsSecretMedia && !isCopyProtected {\n            actions.append(.action(ContextMenuActionItem(text: "Before"'
-gallery_before_guarded = 'if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia {\n            actions.append(.action(ContextMenuActionItem(text: "Before"'
+gallery_before_guarded = 'if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {\n            actions.append(.action(ContextMenuActionItem(text: "Before"'
 if gallery_before_guard in menu:
     menu = replace_once(menu, gallery_before_guard, gallery_before_guarded, "Before edited-media visibility")
 elif gallery_before_guarded not in menu:
@@ -1226,7 +1226,8 @@ settings_before_action = r'''        if message.effectiveMedia.contains(where: {
             if media is TelegramMediaImage { return true }
             if let file = media as? TelegramMediaFile { return file.isVideo }
             return false
-        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia {
+        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,
+            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {
             actions.append(.action(ContextMenuActionItem(text: "Before", icon: { theme in
                 return generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
@@ -1274,7 +1275,7 @@ elif menu.count('ContextMenuActionItem(text: "Before"') < 2:
 # the insertion template above, so an existing row cannot bypass these changes.
 old_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {'
 legacy_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }) {'
-new_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia {'
+new_message_before_guard = '        }), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
 if old_message_before_guard in menu:
     menu = replace_once(menu, old_message_before_guard, new_message_before_guard, "existing Before message-menu eligibility")
 elif legacy_message_before_guard in menu:
@@ -1283,7 +1284,7 @@ elif new_message_before_guard not in menu:
     raise SystemExit("Before message-menu eligibility guard is missing")
 
 old_before_diagnostic = "Original media was not cached before the edit."
-new_before_diagnostic = "No original media was saved for this edit. Before only works for edits captured while edit-history saving was enabled."
+new_before_diagnostic = "The latest original media is unavailable. Make sure Save edit history is enabled and the connection is active when the edit happens."
 if old_before_diagnostic in menu:
     menu = replace_once(menu, old_before_diagnostic, new_before_diagnostic, "existing Before missing-media diagnostic")
 elif new_before_diagnostic not in menu:
