@@ -1246,7 +1246,7 @@ settings_before_action = r'''        if message.effectiveMedia.contains(where: {
                               let path = revision.mediaPath,
                               FileManager.default.fileExists(atPath: path),
                               let preview = AyuGramOriginalMediaPreviewController(message: revision) else {
-                            controllerInteraction.displayUndo(.info(title: nil, text: "The latest original media could not be saved. Check your connection and make sure Save edit history is enabled before the next edit.", timeout: 2.0, customUndoText: nil))
+                            controllerInteraction.displayUndo(.info(title: nil, text: "The latest original media is unavailable. Make sure Save edit history is enabled and the connection is active when the edit happens.", timeout: 2.0, customUndoText: nil))
                             return
                         }
                         let previewNavigation = UINavigationController(rootViewController: preview)
