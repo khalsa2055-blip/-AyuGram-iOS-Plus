@@ -204,7 +204,7 @@ for marker in (
 request_internal = request_edit[request_helper_end:]
 prepare_call = request_internal.find("let beforeEditPreparation = ayuGramPrepareRequestEditMedia(")
 request_rpc = request_internal.find("let editResponseSignal = network.request(Api.functions.messages.editMessage(")
-request_join = request_internal.find("combineLatest(beforeEditPreparation.fetchSignal")
+request_join = request_internal.find("beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in }")
 require(prepare_call >= 0 and request_rpc > prepare_call and request_join > request_rpc,
         "original media prefetch must start before the local edit RPC and gate Postbox replacement")
 require("beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in }" in request_internal,
