@@ -87,6 +87,8 @@ require("previousMessage.isCopyProtected()" not in edit_block,
         "Before must work in copy-protected groups and channels")
 require("!previousMessage.containsSecretMedia" in edit_block,
         "secret media must remain excluded")
+require("!previousMessage.containsSecretMedia,\n                   let editedAttribute" in edit_block,
+        "secret-media edits must be skipped entirely, not stored as text-only revisions")
 reserve_at = edit_block.find("AyuGramPostboxHistoryStore.appendEdited(")
 fetch_helper_at = edit_block.find("ayuGramCaptureEditedMessageAfterMediaFetch(")
 require(reserve_at >= 0 and fetch_helper_at > reserve_at,
@@ -205,6 +207,14 @@ for marker in (
     "combineLatest(fetchSignals)",
 ):
     require(marker in request_helper, f"RequestEditMessage prefetch marker {marker!r}")
+
+request_capture_start = request_edit.find("private func ayuGramCaptureRequestEditSnapshot(")
+request_capture_end = request_edit.find("private func requestEditMessageInternal(", request_capture_start)
+require(request_capture_start >= 0 and request_capture_end > request_capture_start,
+        "RequestEditMessage pre-edit snapshot helper boundaries")
+request_capture = request_edit[request_capture_start:request_capture_end]
+require("guard !previousMessage.containsSecretMedia else {" in request_capture,
+        "local RequestEdit capture must skip secret-media messages entirely")
 
 request_internal = request_edit[request_helper_end:]
 prepare_call = request_internal.find("let beforeEditPreparation = ayuGramPrepareRequestEditMedia(")
