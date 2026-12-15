@@ -74,6 +74,10 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
     }
 
     func finishCapture() {
+        guard settingsStore?.settings.saveMessagesHistory == true else {
+            abortCapture()
+            return
+        }
         let archived = AyuGramMediaArchive.archive(
             mediaBox: mediaBox,
             accountID: accountID,
@@ -332,6 +336,7 @@ for required in (
     "retryOnError: { _ in true }",
     "maxRetries: 3",
     "completedResourcePath(value.resource)",
+    "guard settingsStore?.settings.saveMessagesHistory == true else {",
     "AyuGramMediaArchive.archive(",
     'revisionKey: "edit-\\(revisionFakeID)"',
     "AyuGramPostboxHistoryStore.updateEditedMedia(",
