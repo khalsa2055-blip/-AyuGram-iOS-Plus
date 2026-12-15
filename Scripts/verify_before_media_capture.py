@@ -280,7 +280,7 @@ manual_save_end = capture.find("public static func captureEdited", manual_save_s
 require(manual_save_start >= 0 and manual_save_end > manual_save_start,
         "Manual Save implementation boundaries remain intact")
 manual_save_body = capture[manual_save_start:manual_save_end]
-require("AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: \\"king\\")" in manual_save_body,
+require('AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "king")' in manual_save_body,
         "Manual Save keeps its original save/king output path")
 require("revisionFakeID" not in manual_save_body,
         "Before-only revision identifiers must not alter Manual Save file naming")
