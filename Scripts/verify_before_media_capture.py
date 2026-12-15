@@ -9,10 +9,12 @@ state_path = root / "submodules/TelegramCore/Sources/State/AccountStateManagemen
 archive_path = root / "submodules/AyuGramIOS/Sources/AyuGramMediaArchive.swift"
 capture_path = root / "submodules/AyuGramIOS/Sources/AyuGramCaptureService.swift"
 store_path = root / "submodules/AyuGramIOS/Sources/AyuGramPostboxHistoryStore.swift"
+settings_path = root / "submodules/AyuGramIOS/Sources/AyuSettings.swift"
+settings_store_path = root / "submodules/AyuGramIOS/Sources/AyuSettingsStore.swift"
 menu_path = root / "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
 delete_path = root / "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessages.swift"
 
-for path in (state_path, archive_path, capture_path, store_path, menu_path, delete_path):
+for path in (state_path, archive_path, capture_path, store_path, settings_path, settings_store_path, menu_path, delete_path):
     if not path.is_file():
         raise SystemExit(f"Before verification source missing: {path}")
 
@@ -20,6 +22,8 @@ state = state_path.read_text(encoding="utf-8")
 archive = archive_path.read_text(encoding="utf-8")
 capture = capture_path.read_text(encoding="utf-8")
 store = store_path.read_text(encoding="utf-8")
+settings = settings_path.read_text(encoding="utf-8")
+settings_store = settings_store_path.read_text(encoding="utf-8")
 menu = menu_path.read_text(encoding="utf-8")
 delete = delete_path.read_text(encoding="utf-8")
 
@@ -132,6 +136,14 @@ require("tag: nil" not in helper and "isRandomAccessAllowed: false" not in helpe
         "Before must use Telegram's normal fetch parameters")
 require("saveMessagesHistory == true" in helper,
         "disabled edit history must not trigger background media downloads")
+require("public var saveMessagesHistory = true" in settings,
+        "edit-history capture is enabled by default")
+require("private static func mergeLegacyDefaults(defaults: Any, stored: Any) throws -> Any" in settings_store,
+        "legacy edit-history settings can be migrated safely")
+require("Self.mergeLegacyDefaults(defaults: defaultsObject, stored: storedObject)" in settings_store,
+        "legacy settings migration preserves stored user values and fills missing defaults")
+require("try persist(self.cached)" in settings_store,
+        "migrated settings are written back before use")
 keep_start = helper.find("let retainedResources = resources.map")
 finish_function_start = helper.find("func finishCapture()")
 archive_start = helper.find("AyuGramMediaArchive.archive(", finish_function_start)
@@ -263,6 +275,15 @@ require("isCopyProtected()" not in deleted_helper,
         "deleted History must keep its existing protected-group policy")
 require('AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: "king")' in capture,
         "Manual Save continues to use saved/king")
+manual_save_start = capture.find("public static func saveNow")
+manual_save_end = capture.find("public static func captureEdited", manual_save_start)
+require(manual_save_start >= 0 and manual_save_end > manual_save_start,
+        "Manual Save implementation boundaries remain intact")
+manual_save_body = capture[manual_save_start:manual_save_end]
+require("AyuGramMediaArchive.saveToSaved(message: savedSnapshot, folderName: \\"king\\")" in manual_save_body,
+        "Manual Save keeps its original save/king output path")
+require("revisionFakeID" not in manual_save_body,
+        "Before-only revision identifiers must not alter Manual Save file naming")
 require("AyuGramBeforeMediaResource" not in delete,
         "Before-only resource selection must not leak into DeleteMessages")
 
