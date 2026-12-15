@@ -43,14 +43,13 @@ if gallery_limit_start < 0:
     raise SystemExit("Before gallery revision limit anchor is missing")
 menu = menu[:gallery_limit_start] + "limit: 500" + menu[gallery_limit_start + len("limit: 50"):]
 gallery_old_selector = "savedRevisions.first(where: { $0.mediaPath != nil })?.mediaPath"
-gallery_new_selector = """savedRevisions.first(where: { revision in
-                            guard let path = revision.mediaPath else { return false }
-                            return FileManager.default.fileExists(atPath: path)
-                        })?.mediaPath"""
+gallery_new_selector = "savedRevisions.first?.mediaPath"
 if gallery_old_selector in menu:
     menu = menu.replace(gallery_old_selector, gallery_new_selector, 1)
 elif gallery_new_selector not in menu:
-    raise SystemExit("Before gallery media-path fallback selector is missing")
+    if "savedRevisions.first(where:" in menu:
+        raise SystemExit("Before gallery must not skip a failed newest revision and show an older original")
+    raise SystemExit("Before gallery latest-revision selector is missing")
 
 # The History patch already supplies the QuickLook controller, so update that
 # real class after the patch rename rather than relying on the fallback class
@@ -141,10 +140,9 @@ if gallery_old_call_start in menu:
     old_call = menu[call_start:call_end]
     if "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))" not in old_call:
         raise SystemExit("Gallery Before action does not use the expected legacy preview initializer")
-    gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first(where: { revision in
-                            guard let path = revision.mediaPath else { return false }
-                            return FileManager.default.fileExists(atPath: path)
-                        }),
+    gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first,
+                              let originalPath = originalMessage.mediaPath,
+                              FileManager.default.fileExists(atPath: originalPath),
                               let preview = AyuGramOriginalMediaPreviewController(message: originalMessage) else {
                             controllerInteraction.displayUndo(.info(title: nil, text: "Original media is not available", timeout: 2.0, customUndoText: nil))
                             return
@@ -155,6 +153,8 @@ if gallery_old_call_start in menu:
     menu = menu[:call_start] + gallery_preview_replacement + menu[call_end:]
 elif "AyuGramOriginalMediaPreviewController(message: originalMessage)" not in menu:
     raise SystemExit("Gallery Before preview does not pass its original message to the Save controller")
+elif "savedRevisions.first(where:" in menu:
+    raise SystemExit("Gallery Before must use the newest revision even when its media is unavailable")
 
 
 # Private invite previews may display media, but actions originating from the
@@ -1241,14 +1241,11 @@ settings_before_action = r'''        if message.effectiveMedia.contains(where: {
                         )
                     }
                     _ = (revisions |> deliverOnMainQueue).startStandalone(next: { values in
-                        guard let revision = values.first(where: { revision in
-                            guard let path = revision.mediaPath else { return false }
-                            return FileManager.default.fileExists(atPath: path)
-                        }),
+                        guard let revision = values.first,
                               let path = revision.mediaPath,
                               FileManager.default.fileExists(atPath: path),
                               let preview = AyuGramOriginalMediaPreviewController(message: revision) else {
-                            controllerInteraction.displayUndo(.info(title: nil, text: "No original media was saved for this edit. Before only works for edits captured while edit-history saving was enabled.", timeout: 2.0, customUndoText: nil))
+                            controllerInteraction.displayUndo(.info(title: nil, text: "The latest original media could not be saved. Check your connection and make sure Save edit history is enabled before the next edit.", timeout: 2.0, customUndoText: nil))
                             return
                         }
                         let previewNavigation = UINavigationController(rootViewController: preview)
