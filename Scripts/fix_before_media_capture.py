@@ -316,8 +316,6 @@ helper_source = verified[model_start:helper_end]
 for required in (
     "reference: MediaResourceReference",
     "contentType: MediaResourceUserContentType",
-    "senderName: String?",
-    "senderName: senderName",
     "fetchedMediaResource(",
     "userLocation: .peer(message.id.peerId)",
     "userContentType: value.contentType",
@@ -348,11 +346,11 @@ for required in (
     "contentType: .video",
     "file.isVideo",
     "ayuGramCaptureEditedMessageAfterMediaFetch(",
-    "AyuGramCaptureService.captureEdited(",
-    "let senderName: String? = {",
-    "senderName: senderName",
+    "AyuGramPostboxHistoryStore.appendEdited(",
+    "fromName: senderName",
     "message: previousMessage",
     "editDate: editDate",
+    "revisionFakeID: pendingRevision.fakeID",
 ):
     if required not in final_block:
         raise SystemExit(f"Before edit hook verification missing: {required}")
