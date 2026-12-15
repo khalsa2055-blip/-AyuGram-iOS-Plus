@@ -674,9 +674,25 @@ capture_replacement = """                                            transaction
                                                 )
                                                 var updatedFlags = message.flags"""
 if "ayuGramCaptureRequestEditSnapshot(" not in request_source:
-    if request_source.count(capture_anchor) != 2:
-        raise SystemExit(f"Expected two RequestEditMessage update blocks, found {request_source.count(capture_anchor)}")
-    request_source = request_source.replace(capture_anchor, capture_replacement, 2)
+    edit_start = request_source.find("case .updateEditMessage(let data):")
+    edit_end = request_source.find("case .updateNewMessage(let data):", edit_start)
+    if edit_start < 0 or edit_end <= edit_start:
+        raise SystemExit("RequestEditMessage edit-message branch boundaries are missing")
+    edit_block = request_source[edit_start:edit_end]
+    if edit_block.count(capture_anchor) != 1:
+        raise SystemExit("RequestEditMessage updateEditMessage capture anchor is not unique")
+    edit_block = edit_block.replace(capture_anchor, capture_replacement, 1)
+    request_source = request_source[:edit_start] + edit_block + request_source[edit_end:]
+
+    channel_start = request_source.find("case .updateEditChannelMessage(let data):")
+    channel_end = request_source.find("case .updateNewChannelMessage(let data):", channel_start)
+    if channel_start < 0 or channel_end <= channel_start:
+        raise SystemExit("RequestEditMessage edit-channel branch boundaries are missing")
+    channel_block = request_source[channel_start:channel_end]
+    if channel_block.count(capture_anchor) != 1:
+        raise SystemExit("RequestEditMessage updateEditChannelMessage capture anchor is not unique")
+    channel_block = channel_block.replace(capture_anchor, capture_replacement, 1)
+    request_source = request_source[:channel_start] + channel_block + request_source[channel_end:]
 
 disposal_anchor = """                    }
                 }
