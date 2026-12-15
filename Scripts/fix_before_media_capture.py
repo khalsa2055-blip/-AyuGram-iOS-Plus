@@ -177,7 +177,10 @@ block = source[edit_start:edit_end]
 new_capture = r'''case let .EditMessage(id, message):
                 var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
                 if let previousMessage = transaction.getMessage(id),
-                   let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first {
+                   let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first,
+                   (previousMessage.text != message.text
+                       || !areMediaArraysEqual(previousMessage.effectiveMedia, message.media)
+                       || editedAttribute.date > (previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0)) {
                     var mediaCapture: AyuMessageMediaCapture?
                     var mediaResources: [AyuGramBeforeMediaResource] = []
                     if !previousMessage.containsSecretMedia {
@@ -374,6 +377,8 @@ if final_block.count("senderName: senderName") != 1 or final_block.count("fromNa
     raise SystemExit("Pre-edit sender name must reach both pending and immediate history snapshots")
 if "!editedAttribute.isHidden" in final_block:
     raise SystemExit("Before must archive edits even when Telegram hides the edited timestamp")
+if "areMediaArraysEqual(previousMessage.effectiveMedia, message.media)" not in final_block:
+    raise SystemExit("State-manager replay must skip an edit already committed by RequestEditMessage")
 if "previousMessage.isCopyProtected()" in final_block:
     raise SystemExit("Before must follow deleted-History policy for copy-protected groups/channels")
 if "!previousMessage.containsSecretMedia" not in final_block:
