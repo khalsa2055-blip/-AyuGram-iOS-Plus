@@ -380,16 +380,21 @@ if "mediaBox.fetchedResource" in final_block:
 if verified.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
     raise SystemExit("Before async fetch helper missing or duplicated")
 keep_start = helper_source.find("let retainedResources = resources.map")
-fetch_start = helper_source.find("fetchSignal.startStandalone(")
-archive_start = helper_source.find("AyuGramMediaArchive.archive(")
-update_start = helper_source.find("AyuGramPostboxHistoryStore.updateEditedMedia(")
+finish_function_start = helper_source.find("func finishCapture()")
+archive_start = helper_source.find("AyuGramMediaArchive.archive(", finish_function_start)
+fetch_function_start = helper_source.find("func fetchNextResource(")
+fetch_start = helper_source.find("fetchSignal.startStandalone(", fetch_function_start)
+finish_call = helper_source.find("finishCapture()", fetch_function_start)
+update_start = helper_source.find("AyuGramPostboxHistoryStore.updateEditedMedia(", archive_start)
 release_call = helper_source.find("releaseRetainedResources()", update_start)
-if keep_start < 0 or fetch_start <= keep_start:
+if keep_start < 0 or fetch_start <= fetch_function_start:
     raise SystemExit("Before must pin original MediaBox resources before starting the fetch")
-if archive_start <= fetch_start or update_start <= archive_start:
-    raise SystemExit("Before must fetch, archive and then update its reserved History revision")
+if archive_start <= finish_function_start or finish_call <= fetch_start or update_start <= archive_start:
+    raise SystemExit("Before must fetch every resource before finalizing and updating its reserved History revision")
 if release_call <= update_start:
     raise SystemExit("Before must keep original resources until the archive/update transaction finishes")
+if "postbox.transaction { _ in" not in helper_source:
+    raise SystemExit("Before fetch must wait for Telegram's original update transaction to commit")
 if verified.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before typed media resource model missing or duplicated")
 
