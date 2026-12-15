@@ -118,6 +118,8 @@ for marker in (
     'revisionKey: "edit-\\(revisionFakeID)"',
     "AyuGramPostboxHistoryStore.updateEditedMedia(",
     "fakeID: revisionFakeID",
+    "postbox.transaction { _ in",
+    "startStandalone(completed: {",
     "mediaPath: archivedPath",
     "releaseRetainedResources()",
     ".startStandalone(completed:",
@@ -140,6 +142,10 @@ require(archive_start > fetch_start and update_start > archive_start,
         "capture order must be fetch, complete-resource check, archive, then row update")
 require(release_after_update > update_start,
         "resource pins must remain alive through archive and Postbox update")
+barrier_start = helper.find("postbox.transaction { _ in")
+barrier_fetch_start = helper.find("fetchNextResource(0)", barrier_start)
+require(barrier_start > fetch_start and barrier_fetch_start > barrier_start,
+        "network fetch must wait for the original Telegram update transaction to commit")
 require("error: { _ in\n                abortCapture()" in helper,
         "a failed bounded fetch must not be treated as a successful media capture")
 require("fetchNextResource(index + 1)" not in helper.split("error: { _ in", 1)[1].split("completed:", 1)[0],
