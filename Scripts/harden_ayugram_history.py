@@ -620,6 +620,22 @@ if "public static func updateEditedMedia(" not in store_text:
     store_text = store_text.replace(update_anchor, update_media_method + update_anchor, 1)
 elif "FileManager.default.fileExists(atPath: mediaPath)" not in store_text:
     raise SystemExit("Existing edited-media update method is incomplete")
+
+# Do not reset nextFakeID when the user clears History. A media fetch may still
+# be completing for a reserved row; reusing its fakeID could attach an old file
+# to a newly-created edit after the clear operation.
+old_clear_all = """    public static func clearAll(transaction: Transaction) {
+        transaction.setPreferencesEntry(key: key, value: PreferencesEntry(AyuPostboxHistoryState()))
+    }"""
+new_clear_all = """    public static func clearAll(transaction: Transaction) {
+        var state = read(transaction: transaction)
+        state.messages.removeAll()
+        transaction.setPreferencesEntry(key: key, value: PreferencesEntry(state))
+    }"""
+if new_clear_all not in store_text:
+    if store_text.count(old_clear_all) != 1:
+        raise SystemExit("History clearAll monotonic-ID anchor is not unique")
+    store_text = store_text.replace(old_clear_all, new_clear_all, 1)
 store.write_text(store_text, encoding="utf-8")
 
 # Confirm the History path is connected end-to-end, including metadata and immutable revisions.
@@ -637,6 +653,13 @@ if "public static func updateEditedMedia(" not in store_text:
     raise SystemExit("Postbox History cannot attach asynchronously archived media to its reserved revision")
 if "state.messages.firstIndex(where: { $0.fakeID == fakeID && !$0.isDeleted })" not in store_text:
     raise SystemExit("Edited-media update must target only the reserved non-deleted revision")
+clear_start = store_text.find("public static func clearAll(")
+clear_end = store_text.find("private static func append(", clear_start)
+if clear_start < 0 or clear_end <= clear_start:
+    raise SystemExit("History clearAll method boundaries are missing")
+clear_body = store_text[clear_start:clear_end]
+if "var state = read(transaction: transaction)" not in clear_body or "state.messages.removeAll()" not in clear_body or "AyuPostboxHistoryState()" in clear_body:
+    raise SystemExit("Clearing History must preserve the monotonically increasing revision ID")
 for required in ('revisionKey: "deleted"', 'revisionKey: "manual-\\(UUID().uuidString)"', 'revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"'):
     if required not in capture_text:
         raise SystemExit(f"History archive call is missing its revision folder: {required}")
