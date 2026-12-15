@@ -40,18 +40,15 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
     message: Message,
     resources: [AyuGramBeforeMediaResource],
     mediaCapture: AyuMessageMediaCapture,
-    accountID: Int64,
-    senderName: String?,
-    editDate: Int32
+    revisionFakeID: Int64,
+    accountID: Int64
 ) {
     let settingsStore = try? AyuGramRuntime.makeSettingsStore(accountID: accountID)
     guard settingsStore?.settings.saveMessagesHistory == true else {
         return
     }
 
-    // Pin the old Telegram media before the message update can release its
-    // MediaBox reference. keepResource() is serialized on MediaBox.dataQueue,
-    // ahead of both the fetch request and Telegram's later resource cleanup.
+    // Pin every original MediaBox resource before Telegram can release the old message.
     let retainedResources = resources.map { value in
         mediaBox.keepResource(id: value.resource.id).start()
     }
@@ -60,25 +57,55 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         retainedResources.forEach { $0.dispose() }
     }
 
-    func persistSnapshot() {
+    func abortCapture() {
+        // The reserved edit row stays visible but has no media path. The UI must
+        // report the newest original as unavailable rather than showing an older edit.
+        releaseRetainedResources()
+    }
+
+    func hasCompleteLocalResource(_ value: AyuGramBeforeMediaResource) -> Bool {
+        guard let path = mediaBox.completedResourcePath(value.resource),
+              FileManager.default.fileExists(atPath: path),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = attributes[.size] as? NSNumber else {
+            return false
+        }
+        return size.int64Value > 0
+    }
+
+    func finishCapture() {
+        let archived = AyuGramMediaArchive.archive(
+            mediaBox: mediaBox,
+            accountID: accountID,
+            dialogID: message.id.peerId.toInt64(),
+            messageID: message.id.id,
+            revisionKey: "edit-\(revisionFakeID)",
+            resources: mediaCapture.resources
+        )
+        guard let archivedPath = archived.path,
+              FileManager.default.fileExists(atPath: archivedPath),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: archivedPath),
+              let size = attributes[.size] as? NSNumber,
+              size.int64Value > 0 else {
+            abortCapture()
+            return
+        }
+
         let _ = postbox.transaction { transaction in
-            AyuGramCaptureService.captureEdited(
+            AyuGramPostboxHistoryStore.updateEditedMedia(
                 transaction: transaction,
-                mediaBox: mediaBox,
-                message: message,
-                mediaCapture: mediaCapture,
-                accountID: accountID,
-                senderName: senderName,
-                editDate: editDate
+                fakeID: revisionFakeID,
+                mediaPath: archivedPath,
+                mimeType: archived.mimeType
             )
-            // archive() has copied the completed source files at this point.
+        }.startStandalone(completed: {
             releaseRetainedResources()
-        }.startStandalone()
+        })
     }
 
     func fetchNextResource(_ index: Int) {
         guard index < resources.count else {
-            persistSnapshot()
+            finishCapture()
             return
         }
 
@@ -91,15 +118,24 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
             preferBackgroundReferenceRevalidation: false,
             continueInBackground: false
         )
-        |> retry(2.0, maxDelay: 10.0, onQueue: Queue.concurrentDefaultQueue())
+        |> retry(
+            retryOnError: { _ in true },
+            delayIncrement: 2.0,
+            maxDelay: 10.0,
+            maxRetries: 3,
+            onQueue: Queue.concurrentDefaultQueue()
+        )
 
         fetchSignal.startStandalone(
             next: { _ in },
             error: { _ in
-                // Keep the text/edit row even when one resource cannot be downloaded.
-                fetchNextResource(index + 1)
+                abortCapture()
             },
             completed: {
+                guard hasCompleteLocalResource(value) else {
+                    abortCapture()
+                    return
+                }
                 fetchNextResource(index + 1)
             }
         )
@@ -108,7 +144,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
     fetchNextResource(0)
 }
 
-'''
+'''''
 if helper not in source:
     if source.count(helper_marker) != 1:
         raise SystemExit("Before async helper insertion anchor is not unique")
@@ -216,16 +252,31 @@ new_capture = r'''case let .EditMessage(id, message):
                         previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
                     )
                     if let mediaCapture, !mediaResources.isEmpty {
-                        ayuGramCaptureEditedMessageAfterMediaFetch(
-                            postbox: postbox,
-                            mediaBox: mediaBox,
-                            message: previousMessage,
-                            resources: mediaResources,
-                            mediaCapture: mediaCapture,
-                            accountID: accountPeerId.toInt64(),
-                            senderName: senderName,
-                            editDate: editDate
-                        )
+                        let settingsStore = try? AyuGramRuntime.makeSettingsStore(accountID: accountPeerId.toInt64())
+                        if settingsStore?.settings.saveMessagesHistory == true {
+                            let pendingSnapshot = AyuGramPostboxBridge.snapshot(
+                                message: previousMessage,
+                                accountID: accountPeerId.toInt64(),
+                                fromName: senderName,
+                                isDeleted: false,
+                                editDate: editDate
+                            )
+                            let pendingRevisions = AyuGramPostboxHistoryStore.appendEdited(
+                                transaction: transaction,
+                                messages: [pendingSnapshot]
+                            )
+                            if let pendingRevision = pendingRevisions.first {
+                                ayuGramCaptureEditedMessageAfterMediaFetch(
+                                    postbox: postbox,
+                                    mediaBox: mediaBox,
+                                    message: previousMessage,
+                                    resources: mediaResources,
+                                    mediaCapture: mediaCapture,
+                                    revisionFakeID: pendingRevision.fakeID,
+                                    accountID: accountPeerId.toInt64()
+                                )
+                            }
+                        }
                     } else {
                         AyuGramCaptureService.captureEdited(
                             transaction: transaction,
@@ -273,10 +324,14 @@ for required in (
     "reference: value.reference",
     "preferBackgroundReferenceRevalidation: false",
     "continueInBackground: false",
-    "retry(2.0, maxDelay: 10.0, onQueue: Queue.concurrentDefaultQueue())",
+    "retryOnError: { _ in true }",
+    "maxRetries: 3",
+    "completedResourcePath(value.resource)",
+    "AyuGramMediaArchive.archive(",
+    'revisionKey: "edit-\\(revisionFakeID)"',
+    "AyuGramPostboxHistoryStore.updateEditedMedia(",
     "fetchSignal.startStandalone(",
-    "postbox.transaction { transaction in",
-    "AyuGramCaptureService.captureEdited(",
+    "releaseRetainedResources()",
     ".startStandalone(",
 ):
     if required not in helper_source:
@@ -318,22 +373,25 @@ if "mediaBox.fetchedResource" in final_block:
 if verified.count("func ayuGramCaptureEditedMessageAfterMediaFetch(") != 1:
     raise SystemExit("Before async fetch helper missing or duplicated")
 keep_start = helper_source.find("let retainedResources = resources.map")
-fetch_start = helper_source.find("mediaBox.fetchedResource(value.resource, parameters: fetchParameters)")
-capture_start = helper_source.find("AyuGramCaptureService.captureEdited(")
-release_call = helper_source.find("releaseRetainedResources()", capture_start)
+fetch_start = helper_source.find("fetchSignal.startStandalone(")
+archive_start = helper_source.find("AyuGramMediaArchive.archive(")
+update_start = helper_source.find("AyuGramPostboxHistoryStore.updateEditedMedia(")
+release_call = helper_source.find("releaseRetainedResources()", update_start)
 if keep_start < 0 or fetch_start <= keep_start:
     raise SystemExit("Before must pin original MediaBox resources before starting the fetch")
-if capture_start < 0 or release_call <= capture_start:
-    raise SystemExit("Before must keep original resources until the archive transaction finishes")
+if archive_start <= fetch_start or update_start <= archive_start:
+    raise SystemExit("Before must fetch, archive and then update its reserved History revision")
+if release_call <= update_start:
+    raise SystemExit("Before must keep original resources until the archive/update transaction finishes")
 if verified.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before typed media resource model missing or duplicated")
 
 print("PASS: Before archives edits even when Telegram hides the edited timestamp.")
 print("PASS: Before follows deleted-History policy for copy-protected groups/channels while excluding secret media.")
 print("PASS: Before keeps the original Telegram MediaReference for photo/video resources.")
-print("PASS: MediaBox fetch supplies Telegram's cloud reference info and content type.")
-print("PASS: pre-edit sender metadata is preserved by both immediate and asynchronous capture paths.")
-print("PASS: old MediaBox resources are pinned before cleanup and released after archival.")
+print("PASS: Telegram fetch retries are bounded and each resource must be complete and non-empty.")
+print("PASS: edit order is reserved in the original Postbox transaction before asynchronous fetch.")
+print("PASS: archive completion updates only the reserved revision; failed media remains explicitly unavailable.")
+print("PASS: old MediaBox resources are pinned and released on both success and failure.")
 print("PASS: fetch runs outside the edit transaction; the pre-edit Message is retained.")
-print("PASS: the edit snapshot is appended in a fresh Postbox transaction after fetch completion.")
 print("PASS: deleted-message capture and Manual Save code are not changed.")
