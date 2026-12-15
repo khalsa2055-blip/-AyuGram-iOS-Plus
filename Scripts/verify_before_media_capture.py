@@ -132,14 +132,17 @@ require("tag: nil" not in helper and "isRandomAccessAllowed: false" not in helpe
 require("saveMessagesHistory == true" in helper,
         "disabled edit history must not trigger background media downloads")
 keep_start = helper.find("let retainedResources = resources.map")
-fetch_start = helper.find("fetchSignal.startStandalone(")
-archive_start = helper.find("AyuGramMediaArchive.archive(")
-update_start = helper.find("AyuGramPostboxHistoryStore.updateEditedMedia(")
+finish_function_start = helper.find("func finishCapture()")
+archive_start = helper.find("AyuGramMediaArchive.archive(", finish_function_start)
+fetch_function_start = helper.find("func fetchNextResource(")
+fetch_start = helper.find("fetchSignal.startStandalone(", fetch_function_start)
+finish_call = helper.find("finishCapture()", fetch_function_start)
+update_start = helper.find("AyuGramPostboxHistoryStore.updateEditedMedia(", archive_start)
 release_after_update = helper.find("releaseRetainedResources()", update_start)
-require(keep_start >= 0 and fetch_start > keep_start,
+require(keep_start >= 0 and fetch_start > fetch_function_start,
         "MediaBox resources must be pinned before the fetch")
-require(archive_start > fetch_start and update_start > archive_start,
-        "capture order must be fetch, complete-resource check, archive, then row update")
+require(archive_start > finish_function_start and finish_call > fetch_start and update_start > archive_start,
+        "all resources must fetch successfully before archive and row update")
 require(release_after_update > update_start,
         "resource pins must remain alive through archive and Postbox update")
 barrier_start = helper.find("postbox.transaction { _ in")
