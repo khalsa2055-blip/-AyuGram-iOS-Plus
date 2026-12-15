@@ -408,6 +408,319 @@ if "postbox.transaction { _ in" not in helper_source:
 if verified.count("private struct AyuGramBeforeMediaResource") != 1:
     raise SystemExit("Before typed media resource model missing or duplicated")
 
+# Prepare the original media inside Telegram's local RequestEditMessage RPC path.
+request_edit_path = root / "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift"
+if not request_edit_path.is_file():
+    raise SystemExit(f"Before RequestEditMessage source missing: {request_edit_path}")
+request_source = request_edit_path.read_text(encoding="utf-8")
+if "import AyuGramIOS" not in request_source:
+    if "import MtProtoKit\n" not in request_source:
+        raise SystemExit("RequestEditMessage AyuGram import anchor missing")
+    request_source = request_source.replace("import MtProtoKit\n", "import MtProtoKit\nimport AyuGramIOS\n", 1)
+
+request_helper = r'''private struct AyuGramRequestEditMediaResource {
+    let resource: MediaResource
+    let reference: MediaResourceReference
+    let contentType: MediaResourceUserContentType
+}
+
+private struct AyuGramRequestEditMediaPreparation {
+    let mediaCapture: AyuMessageMediaCapture?
+    let retainedResources: [Disposable]
+    let fetchSignal: Signal<Bool, NoError>
+}
+
+private func ayuGramPrepareRequestEditMedia(
+    postbox: Postbox,
+    message: Message,
+    accountID: Int64
+) -> AyuGramRequestEditMediaPreparation {
+    let settingsStore = try? AyuGramRuntime.makeSettingsStore(accountID: accountID)
+    guard settingsStore?.settings.saveMessagesHistory == true, !message.containsSecretMedia else {
+        return AyuGramRequestEditMediaPreparation(
+            mediaCapture: nil,
+            retainedResources: [],
+            fetchSignal: .single(true)
+        )
+    }
+
+    let messageReference = MessageReference(message)
+    var resources: [AyuGramRequestEditMediaResource] = []
+    var resourceInfos: [AyuMediaResourceInfo] = []
+    var seenResourceIds = Set<String>()
+
+    func appendResource(
+        _ resource: MediaResource,
+        reference: MediaResourceReference,
+        contentType: MediaResourceUserContentType,
+        mimeType: String?
+    ) {
+        let resourceId = resource.id.stringRepresentation
+        guard seenResourceIds.insert(resourceId).inserted else {
+            return
+        }
+        resources.append(AyuGramRequestEditMediaResource(
+            resource: resource,
+            reference: reference,
+            contentType: contentType
+        ))
+        resourceInfos.append(AyuMediaResourceInfo(id: resourceId, mimeType: mimeType))
+    }
+
+    for media in message.effectiveMedia {
+        if let image = media as? TelegramMediaImage {
+            let imageReference: ImageMediaReference
+            let anyImageReference: AnyMediaReference
+            if messageReference.id != nil {
+                imageReference = .message(message: messageReference, media: image)
+                anyImageReference = .message(message: messageReference, media: image)
+            } else {
+                imageReference = .standalone(media: image)
+                anyImageReference = .standalone(media: image)
+            }
+
+            if let representation = image.representations.sorted(by: {
+                Int64($0.dimensions.width) * Int64($0.dimensions.height)
+                    > Int64($1.dimensions.width) * Int64($1.dimensions.height)
+            }).first {
+                appendResource(
+                    representation.resource,
+                    reference: imageReference.resourceReference(representation.resource),
+                    contentType: .image,
+                    mimeType: "image/jpeg"
+                )
+            }
+
+            for videoRepresentation in image.videoRepresentations {
+                appendResource(
+                    videoRepresentation.resource,
+                    reference: .media(media: anyImageReference, resource: videoRepresentation.resource),
+                    contentType: .video,
+                    mimeType: "video/mp4"
+                )
+            }
+
+            if let video = image.video, video.isVideo {
+                let fileReference: FileMediaReference
+                if messageReference.id != nil {
+                    fileReference = .message(message: messageReference, media: video)
+                } else {
+                    fileReference = .standalone(media: video)
+                }
+                appendResource(
+                    video.resource,
+                    reference: fileReference.resourceReference(video.resource),
+                    contentType: .video,
+                    mimeType: video.mimeType
+                )
+            }
+        } else if let file = media as? TelegramMediaFile, file.isVideo {
+            let fileReference: FileMediaReference
+            if messageReference.id != nil {
+                fileReference = .message(message: messageReference, media: file)
+            } else {
+                fileReference = .standalone(media: file)
+            }
+            appendResource(
+                file.resource,
+                reference: fileReference.resourceReference(file.resource),
+                contentType: .video,
+                mimeType: file.mimeType
+            )
+        }
+    }
+
+    let mediaCapture = resourceInfos.isEmpty ? nil : AyuMessageMediaCapture(
+        messageID: message.id.id,
+        resources: resourceInfos
+    )
+    let retainedResources = resources.map { value in
+        postbox.mediaBox.keepResource(id: value.resource.id).start()
+    }
+    let fetchSignals: [Signal<Bool, NoError>] = resources.map { value in
+        return fetchedMediaResource(
+            mediaBox: postbox.mediaBox,
+            userLocation: .peer(message.id.peerId),
+            userContentType: value.contentType,
+            reference: value.reference,
+            preferBackgroundReferenceRevalidation: false,
+            continueInBackground: false
+        )
+        |> retry(
+            retryOnError: { _ in true },
+            delayIncrement: 2.0,
+            maxDelay: 10.0,
+            maxRetries: 3,
+            onQueue: Queue.concurrentDefaultQueue()
+        )
+        |> ignoreValues
+        |> __CATCH__ { _ -> Signal<Never, NoError> in
+            return .complete()
+        }
+        |> then(.single(true))
+    }
+    let fetchSignal: Signal<Bool, NoError>
+    if fetchSignals.isEmpty {
+        fetchSignal = .single(true)
+    } else {
+        fetchSignal = combineLatest(fetchSignals)
+        |> map { values in values.allSatisfy { $0 } }
+    }
+
+    return AyuGramRequestEditMediaPreparation(
+        mediaCapture: mediaCapture,
+        retainedResources: retainedResources,
+        fetchSignal: fetchSignal
+    )
+}
+
+private func ayuGramCaptureRequestEditSnapshot(
+    transaction: Transaction,
+    mediaBox: MediaBox,
+    previousMessage: Message,
+    updatedMessage: StoreMessage,
+    mediaCapture: AyuMessageMediaCapture?,
+    accountID: Int64
+) {
+    let previousEditDate = previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
+    let updatedEditDate = updatedMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
+    guard previousMessage.text != updatedMessage.text
+        || !areMediaArraysEqual(previousMessage.effectiveMedia, updatedMessage.media)
+        || updatedEditDate > previousEditDate else {
+        return
+    }
+
+    let senderName: String? = {
+        guard let author = previousMessage.author else { return nil }
+        if let user = author as? TelegramUser {
+            let parts = [user.firstName, user.lastName].compactMap { $0 }.filter { !$0.isEmpty }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        } else if let channel = author as? TelegramChannel {
+            return channel.title
+        } else if let group = author as? TelegramGroup {
+            return group.title
+        }
+        return nil
+    }()
+
+    AyuGramCaptureService.captureEdited(
+        transaction: transaction,
+        mediaBox: mediaBox,
+        message: previousMessage,
+        mediaCapture: mediaCapture,
+        accountID: accountID,
+        senderName: senderName,
+        editDate: max(updatedEditDate, previousEditDate)
+    )
+}
+
+'''
+request_helper = request_helper.replace("__CATCH__", chr(96) + "catch" + chr(96))
+request_helper_marker = "private func requestEditMessageInternal("
+if "private func ayuGramPrepareRequestEditMedia(" not in request_source:
+    if request_source.count(request_helper_marker) != 1:
+        raise SystemExit("RequestEditMessage helper insertion anchor is not unique")
+    request_source = request_source.replace(request_helper_marker, request_helper + request_helper_marker, 1)
+elif request_source.count("private func ayuGramPrepareRequestEditMedia(") != 1:
+    raise SystemExit("RequestEditMessage media prefetch helper is duplicated")
+
+prepare_anchor = """if let peer, let message, let inputPeer = apiInputPeer(peer) {
+                var flags: Int32 = 1 << 11"""
+prepare_replacement = """if let peer, let message, let inputPeer = apiInputPeer(peer) {
+                let beforeEditPreparation = ayuGramPrepareRequestEditMedia(
+                    postbox: postbox,
+                    message: message,
+                    accountID: accountPeerId.toInt64()
+                )
+                var flags: Int32 = 1 << 11"""
+if prepare_replacement not in request_source:
+    if request_source.count(prepare_anchor) != 1:
+        raise SystemExit("RequestEditMessage prefetch call anchor is not unique")
+    request_source = request_source.replace(prepare_anchor, prepare_replacement, 1)
+
+request_call_anchor = """                return network.request(Api.functions.messages.editMessage("""
+if "let editResponseSignal = network.request(Api.functions.messages.editMessage(" not in request_source:
+    if request_source.count(request_call_anchor) != 1:
+        raise SystemExit("RequestEditMessage network call anchor is not unique")
+    request_source = request_source.replace(
+        request_call_anchor,
+        """                let editResponseSignal = network.request(Api.functions.messages.editMessage(""",
+        1
+    )
+
+response_anchor = """                |> mapToSignal { result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+                    if let result = result {"""
+response_replacement = """                return combineLatest(beforeEditPreparation.fetchSignal, editResponseSignal)
+                |> mapToSignal { _, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+                    if let result = result {"""
+if response_replacement not in request_source:
+    if request_source.count(response_anchor) != 1:
+        raise SystemExit("RequestEditMessage prefetch/response combine anchor is not unique")
+    request_source = request_source.replace(response_anchor, response_replacement, 1)
+
+capture_anchor = """                                            transaction.updateMessage(id, update: { previousMessage in
+                                                var updatedFlags = message.flags"""
+capture_replacement = """                                            transaction.updateMessage(id, update: { previousMessage in
+                                                ayuGramCaptureRequestEditSnapshot(
+                                                    transaction: transaction,
+                                                    mediaBox: postbox.mediaBox,
+                                                    previousMessage: previousMessage,
+                                                    updatedMessage: message,
+                                                    mediaCapture: beforeEditPreparation.mediaCapture,
+                                                    accountID: accountPeerId.toInt64()
+                                                )
+                                                var updatedFlags = message.flags"""
+if "ayuGramCaptureRequestEditSnapshot(" not in request_source:
+    if request_source.count(capture_anchor) != 2:
+        raise SystemExit(f"Expected two RequestEditMessage update blocks, found {request_source.count(capture_anchor)}")
+    request_source = request_source.replace(capture_anchor, capture_replacement, 2)
+
+disposal_anchor = """                    }
+                }
+            } else {
+                return .single(.done(false))
+            }
+        }
+    }
+    }
+}"""
+disposal_replacement = """                    }
+                }
+                |> afterDisposed {
+                    beforeEditPreparation.retainedResources.forEach { $0.dispose() }
+                }
+            } else {
+                return .single(.done(false))
+            }
+        }
+    }
+    }
+}"""
+if "beforeEditPreparation.retainedResources.forEach { $0.dispose() }" not in request_source:
+    if request_source.count(disposal_anchor) != 1:
+        raise SystemExit("RequestEditMessage pin-disposal anchor is not unique")
+    request_source = request_source.replace(disposal_anchor, disposal_replacement, 1)
+
+for marker in (
+    "AyuGramRequestEditMediaPreparation",
+    "AyuGramRequestEditMediaResource",
+    "image.videoRepresentations",
+    "fetchedMediaResource(",
+    "maxRetries: 3",
+    "mediaBox.keepResource(id: value.resource.id).start()",
+    "beforeEditPreparation.fetchSignal",
+    "editResponseSignal",
+    "ayuGramCaptureRequestEditSnapshot(",
+    "beforeEditPreparation.retainedResources.forEach { $0.dispose() }"
+):
+    if marker not in request_source:
+        raise SystemExit(f"RequestEditMessage pre-edit capture marker missing: {marker}")
+if request_source.count("ayuGramCaptureRequestEditSnapshot(") != 3:
+    raise SystemExit("RequestEditMessage must call pre-edit capture for both updateEdit paths exactly once")
+request_edit_path.write_text(request_source, encoding="utf-8")
+print("Applied pre-edit media fetch to Telegram's local RequestEditMessage path.")
+print("Verified original media fetch starts before RPC completion and capture runs before Postbox replacement.")
+
 print("PASS: Before archives edits even when Telegram hides the edited timestamp.")
 print("PASS: Before follows deleted-History policy for copy-protected groups/channels while excluding secret media.")
 print("PASS: Before keeps the original Telegram MediaReference for photo/video resources.")
