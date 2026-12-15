@@ -57,7 +57,12 @@ for marker in (
     "}).first",
     "let messageReference = MessageReference(previousMessage)",
     "ImageMediaReference",
+    "AnyMediaReference",
     "FileMediaReference",
+    "image.videoRepresentations",
+    "image.video",
+    "videoRepresentation.resource",
+    ".media(media: anyImageReference, resource: videoRepresentation.resource)",
     "imageReference.resourceReference(representation.resource)",
     "fileReference.resourceReference(file.resource)",
     "contentType: .image",
@@ -72,8 +77,8 @@ for marker in (
     "editDate: editDate",
 ):
     require(marker in edit_block, f"pre-edit capture marker {marker!r}")
-require(edit_block.count("resourceInfos.append(AyuMediaResourceInfo(") == 2,
-        "one preferred photo resource and one video resource branch")
+require(edit_block.count("resourceInfos.append(AyuMediaResourceInfo(") == 4,
+        "photo, image video representations, embedded video and file-video resources")
 require("completedResourcePath(" not in edit_block and "fileExists(atPath:" not in edit_block,
         "the old resource must not be rejected merely because it is not cached")
 require("mediaBox.fetchedResource" not in edit_block,
