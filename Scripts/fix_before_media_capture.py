@@ -188,17 +188,20 @@ new_capture = r'''case let .EditMessage(id, message):
                         let messageReference = MessageReference(previousMessage)
                         for media in previousMessage.effectiveMedia {
                             if let image = media as? TelegramMediaImage {
+                                let imageReference: ImageMediaReference
+                                let anyImageReference: AnyMediaReference
+                                if messageReference.id != nil {
+                                    imageReference = .message(message: messageReference, media: image)
+                                    anyImageReference = .message(message: messageReference, media: image)
+                                } else {
+                                    imageReference = .standalone(media: image)
+                                    anyImageReference = .standalone(media: image)
+                                }
                                 let representation = image.representations.sorted(by: {
                                     Int64($0.dimensions.width) * Int64($0.dimensions.height)
                                         > Int64($1.dimensions.width) * Int64($1.dimensions.height)
                                 }).first
                                 if let representation {
-                                    let imageReference: ImageMediaReference
-                                    if messageReference.id != nil {
-                                        imageReference = .message(message: messageReference, media: image)
-                                    } else {
-                                        imageReference = .standalone(media: image)
-                                    }
                                     mediaResources.append(AyuGramBeforeMediaResource(
                                         resource: representation.resource,
                                         reference: imageReference.resourceReference(representation.resource),
@@ -207,6 +210,34 @@ new_capture = r'''case let .EditMessage(id, message):
                                     resourceInfos.append(AyuMediaResourceInfo(
                                         id: representation.resource.id.stringRepresentation,
                                         mimeType: "image/jpeg"
+                                    ))
+                                }
+                                for videoRepresentation in image.videoRepresentations {
+                                    mediaResources.append(AyuGramBeforeMediaResource(
+                                        resource: videoRepresentation.resource,
+                                        reference: .media(media: anyImageReference, resource: videoRepresentation.resource),
+                                        contentType: .video
+                                    ))
+                                    resourceInfos.append(AyuMediaResourceInfo(
+                                        id: videoRepresentation.resource.id.stringRepresentation,
+                                        mimeType: "video/mp4"
+                                    ))
+                                }
+                                if let video = image.video, video.isVideo {
+                                    let fileReference: FileMediaReference
+                                    if messageReference.id != nil {
+                                        fileReference = .message(message: messageReference, media: video)
+                                    } else {
+                                        fileReference = .standalone(media: video)
+                                    }
+                                    mediaResources.append(AyuGramBeforeMediaResource(
+                                        resource: video.resource,
+                                        reference: fileReference.resourceReference(video.resource),
+                                        contentType: .video
+                                    ))
+                                    resourceInfos.append(AyuMediaResourceInfo(
+                                        id: video.resource.id.stringRepresentation,
+                                        mimeType: video.mimeType
                                     ))
                                 }
                             } else if let file = media as? TelegramMediaFile, file.isVideo {
@@ -356,8 +387,13 @@ for required in (
     "var mediaResources: [AyuGramBeforeMediaResource] = []",
     "let messageReference = MessageReference(previousMessage)",
     "ImageMediaReference",
+    "AnyMediaReference",
     "FileMediaReference",
+    "image.videoRepresentations",
+    "image.video",
     "imageReference.resourceReference(representation.resource)",
+    "videoRepresentation.resource",
+    ".media(media: anyImageReference, resource: videoRepresentation.resource)",
     "fileReference.resourceReference(file.resource)",
     "contentType: .image",
     "contentType: .video",
@@ -371,8 +407,8 @@ for required in (
 ):
     if required not in final_block:
         raise SystemExit(f"Before edit hook verification missing: {required}")
-if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 2:
-    raise SystemExit("Expected one preferred photo resource and one video resource branch")
+if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 4:
+    raise SystemExit("Expected photo, image video representations, embedded video and file-video resources")
 if final_block.count("senderName: senderName") != 1 or final_block.count("fromName: senderName") != 1:
     raise SystemExit("Pre-edit sender name must reach both pending and immediate history snapshots")
 if "!editedAttribute.isHidden" in final_block:
