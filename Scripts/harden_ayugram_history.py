@@ -572,6 +572,56 @@ if "existing.mediaPath == value.mediaPath" not in store_text:
     store_text = store_text.replace(duplicate_anchor, duplicate_replacement, 1)
 store.write_text(store_text, encoding="utf-8")
 
+# Every edited revision is reserved synchronously in Telegram's edit transaction.
+# Its media is filled in later after the original resource has been fetched and copied.
+# Do not deduplicate edited events by second-resolution editDate/text: two real edits
+# can happen in the same second, and doing so would discard the newest original.
+old_duplicate_gate = "let duplicate = state.messages.contains { existing in"
+new_duplicate_gate = "let duplicate = deleted && state.messages.contains { existing in"
+if new_duplicate_gate not in store_text:
+    if store_text.count(old_duplicate_gate) != 1:
+        raise SystemExit("Postbox History duplicate gate anchor is not unique")
+    store_text = store_text.replace(old_duplicate_gate, new_duplicate_gate, 1)
+
+update_media_method = """    public static func updateEditedMedia(transaction: Transaction, fakeID: Int64, mediaPath: String, mimeType: String?) {
+        guard FileManager.default.fileExists(atPath: mediaPath) else {
+            return
+        }
+        var state = read(transaction: transaction)
+        guard let index = state.messages.firstIndex(where: { $0.fakeID == fakeID && !$0.isDeleted }) else {
+            return
+        }
+        let existing = state.messages[index]
+        state.messages[index] = AyuMessage(
+            fakeID: existing.fakeID,
+            userID: existing.userID,
+            dialogID: existing.dialogID,
+            peerID: existing.peerID,
+            fromID: existing.fromID,
+            fromName: existing.fromName,
+            topicID: existing.topicID,
+            messageID: existing.messageID,
+            date: existing.date,
+            editDate: existing.editDate,
+            text: existing.text,
+            mediaPath: mediaPath,
+            mimeType: mimeType,
+            isDeleted: false,
+            deletedAt: existing.deletedAt
+        )
+        transaction.setPreferencesEntry(key: key, value: PreferencesEntry(state))
+    }
+
+"""
+update_anchor = """    public static func clearDeleted(transaction: Transaction, userID: Int64, dialogID: Int64, topicID: Int64 = 0) {"""
+if "public static func updateEditedMedia(" not in store_text:
+    if store_text.count(update_anchor) != 1:
+        raise SystemExit("Postbox History media-update insertion anchor is not unique")
+    store_text = store_text.replace(update_anchor, update_media_method + update_anchor, 1)
+elif "FileManager.default.fileExists(atPath: mediaPath)" not in store_text:
+    raise SystemExit("Existing edited-media update method is incomplete")
+store.write_text(store_text, encoding="utf-8")
+
 # Confirm the History path is connected end-to-end, including metadata and immutable revisions.
 store_text = store.read_text(encoding="utf-8")
 archive_text = archive.read_text(encoding="utf-8")
@@ -581,6 +631,12 @@ for required in ("fromName: snapshot.fromName", "deletedAt: snapshot.deletedAt")
         raise SystemExit(f"Postbox History metadata was dropped: {required}")
 if "revisionKey: String? = nil" not in archive_text or "revisionKey.map" not in archive_text:
     raise SystemExit("History media archive does not isolate each captured revision")
+if "let duplicate = deleted && state.messages.contains" not in store_text:
+    raise SystemExit("Edited revisions must be kept even when timestamps/text match")
+if "public static func updateEditedMedia(" not in store_text:
+    raise SystemExit("Postbox History cannot attach asynchronously archived media to its reserved revision")
+if "existing.fakeID == fakeID && !$0.isDeleted" not in store_text:
+    raise SystemExit("Edited-media update must target only the reserved non-deleted revision")
 for required in ('revisionKey: "deleted"', 'revisionKey: "manual-\\(UUID().uuidString)"', 'revisionKey: "edit-\\(editDate)-\\(UUID().uuidString)"'):
     if required not in capture_text:
         raise SystemExit(f"History archive call is missing its revision folder: {required}")
