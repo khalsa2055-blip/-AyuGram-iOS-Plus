@@ -783,8 +783,20 @@ for marker in (
 ):
     if marker not in request_source:
         raise SystemExit(f"RequestEditMessage pre-edit capture marker missing: {marker}")
-if request_source.count("ayuGramCaptureRequestEditSnapshot(") != 3:
-    raise SystemExit("RequestEditMessage must call pre-edit capture for both updateEdit paths exactly once")
+if request_source.count("private func ayuGramCaptureRequestEditSnapshot(") != 1:
+    raise SystemExit("RequestEditMessage must define exactly one local pre-edit capture helper")
+if request_source.count("ayuGramCaptureRequestEditSnapshot(") < 3:
+    raise SystemExit(f"RequestEditMessage is missing one or both edit capture call sites (found {request_source.count('ayuGramCaptureRequestEditSnapshot(')})")
+edit_start = request_source.find("case .updateEditMessage(let data):")
+edit_end = request_source.find("case .updateNewMessage(let data):", edit_start)
+channel_start = request_source.find("case .updateEditChannelMessage(let data):")
+channel_end = request_source.find("case .updateNewChannelMessage(let data):", channel_start)
+if edit_start < 0 or edit_end <= edit_start or channel_start < 0 or channel_end <= channel_start:
+    raise SystemExit("RequestEditMessage edit response branch boundaries are missing")
+if request_source[edit_start:edit_end].count("ayuGramCaptureRequestEditSnapshot(") != 1:
+    raise SystemExit("RequestEditMessage updateEditMessage must capture exactly once")
+if request_source[channel_start:channel_end].count("ayuGramCaptureRequestEditSnapshot(") != 1:
+    raise SystemExit("RequestEditMessage updateEditChannelMessage must capture exactly once")
 if "guard !previousMessage.containsSecretMedia else {" not in request_source:
     raise SystemExit("Local RequestEdit capture must skip secret-media messages entirely")
 request_edit_path.write_text(request_source, encoding="utf-8")
