@@ -438,8 +438,15 @@ update_start = helper_source.find("AyuGramPostboxHistoryStore.updateEditedMedia(
 release_call = helper_source.find("releaseRetainedResources()", update_start)
 if keep_start < 0 or fetch_start <= fetch_function_start:
     raise SystemExit("Before must pin original MediaBox resources before starting the fetch")
-if archive_start <= finish_function_start or finish_call <= fetch_start or update_start <= archive_start:
-    raise SystemExit("Before must fetch every resource before finalizing and updating its reserved History revision")
+completed_start = helper_source.find("completed: {", fetch_start)
+completed_end = helper_source.find("\n            }\n        )", completed_start)
+completed_body = helper_source[completed_start:completed_end] if completed_start >= 0 and completed_end > completed_start else ""
+if archive_start <= finish_function_start or finish_call <= 0 or update_start <= archive_start:
+    raise SystemExit("Before must define archive completion and reserved History update before the fetch helper")
+if "guard index < resources.count else {" not in helper_source[fetch_function_start:fetch_start]:
+    raise SystemExit("Before must finalize only after the recursive fetch has reached the end of its resource list")
+if "fetchNextResource(index + 1)" not in completed_body:
+    raise SystemExit("Before must advance to the next resource only from a successful fetch completion")
 if release_call <= update_start:
     raise SystemExit("Before must keep original resources until the archive/update transaction finishes")
 if "postbox.transaction { _ in" not in helper_source:
