@@ -377,8 +377,10 @@ require('let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? ba
 # Both UI entry points must inspect the newest edit, not fall back to an older successful revision.
 require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
         "exactly two Before entry points")
-require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {' in menu,
-        "message-menu Before stays available in protected groups only while edit-history capture is enabled")
+require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {' in menu,
+        "message-menu Before remains available after media removal while edit-history capture is enabled")
+require("message.effectiveMedia.contains(where: { media in" not in menu[menu.find('ContextMenuActionItem(text: "Before"'):menu.find('ContextMenuActionItem(text: "View AyuGram History"')],
+        "message-menu Before must not depend on current media still existing")
 require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {' in menu,
         "gallery Before uses the same setting and secret-media policy")
 require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {' not in menu,
