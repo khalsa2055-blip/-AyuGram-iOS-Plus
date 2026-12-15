@@ -141,7 +141,14 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         )
     }
 
-    fetchNextResource(0)
+    // Queue a Postbox barrier after Telegram commits the replacement message.
+    // This prevents a synchronously-cached fetch from opening a nested transaction
+    // while the original edit transaction is still executing.
+    let _ = postbox.transaction { _ in
+        return true
+    }.startStandalone(completed: {
+        fetchNextResource(0)
+    })
 }
 
 '''
@@ -329,6 +336,8 @@ for required in (
     'revisionKey: "edit-\\(revisionFakeID)"',
     "AyuGramPostboxHistoryStore.updateEditedMedia(",
     "fetchSignal.startStandalone(",
+    "postbox.transaction { _ in",
+    "fetchNextResource(0)",
     "releaseRetainedResources()",
     ".startStandalone(",
 ):
