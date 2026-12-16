@@ -1273,12 +1273,20 @@ elif menu.count('ContextMenuActionItem(text: "Before"') < 2:
 # The base AyuGram patch may already contain the message-menu Before row. Apply
 # the eligibility and diagnostic fixes to the final menu source as well as to
 # the insertion template above, so an existing row cannot bypass these changes.
-new_message_before_guard = '        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
+old_message_before_guard = '''        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,
+            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'''
+new_message_before_guard = '''        if !message.containsSecretMedia,
+            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory != false {'''
+if old_message_before_guard in menu:
+    if menu.count(old_message_before_guard) != 1:
+        raise SystemExit("Existing message-menu Before guard is duplicated")
+    menu = menu.replace(old_message_before_guard, new_message_before_guard, 1)
+elif new_message_before_guard not in menu:
+    raise SystemExit("Message-menu Before action is missing or has an unknown visibility guard")
+if old_message_before_guard in menu:
+    raise SystemExit("Old EditedMessageAttribute gate remains in the message-menu Before action")
 if new_message_before_guard not in menu:
-    if 'message.effectiveMedia.contains(where: { media in' in menu and 'ContextMenuActionItem(text: "Before"' in menu:
-        raise SystemExit("Before message-menu must not require media to remain on the current edited message")
-    raise SystemExit("Before message-menu visibility must be keyed to edited history, not current media")
-
+    raise SystemExit("Updated message-menu Before guard did not apply")
 old_before_diagnostic = "Original media was not cached before the edit."
 new_before_diagnostic = "The latest original media is unavailable. Make sure Save edit history is enabled and the connection is active when the edit happens."
 if old_before_diagnostic in menu:
