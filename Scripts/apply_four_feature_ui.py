@@ -1124,7 +1124,7 @@ if chat_controller.count("ayuGramCanSendReactionsInCurrentChat()") < 3:
 # The gallery-level Before action is only meaningful for edited messages.
 # Hide it on untouched media rather than presenting an empty preview action.
 gallery_before_guard = 'if !message.containsSecretMedia && !isCopyProtected {\n            actions.append(.action(ContextMenuActionItem(text: "Before"'
-gallery_before_guarded = 'if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {\n            actions.append(.action(ContextMenuActionItem(text: "Before"'
+gallery_before_guarded = 'if !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory != false {\n            actions.append(.action(ContextMenuActionItem(text: "Before"'
 if gallery_before_guard in menu:
     menu = replace_once(menu, gallery_before_guard, gallery_before_guarded, "Before edited-media visibility")
 elif gallery_before_guarded not in menu:
@@ -1226,8 +1226,8 @@ private extension DateFormatter {
 # Add the message-menu action independently of the preview-controller declaration.
 # The base patch already contains the controller and a separate gallery Before action,
 # so coupling this insertion to the class check silently omitted the message-menu item.
-settings_before_action = r'''        if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,
-            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {
+settings_before_action = r'''        if !message.containsSecretMedia,
+            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory != false {
             actions.append(.action(ContextMenuActionItem(text: "Before", icon: { theme in
                 return generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.actionSheet.primaryTextColor)
             }, action: { c, _ in
