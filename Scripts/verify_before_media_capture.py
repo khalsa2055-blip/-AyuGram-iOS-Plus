@@ -359,34 +359,66 @@ for marker in (
 ):
     require(marker in extension_helper, f"archive extension mapping {marker!r}")
 
-# The pending row is updated by fakeID only; asynchronous completion order cannot reorder edits.
+# The pending row is updated by stable account/revision IDs after the media
+# archive finishes. Support both the pre-SQLite Postbox implementation and the
+# final SQLite implementation that replaces it later in the build workflow.
 require("public static func updateEditedMedia(" in store,
-        "Postbox History must support completing a reserved edited revision")
-require("state.messages.firstIndex(where: { $0.fakeID == fakeID && !$0.isDeleted })" in store,
-        "asynchronous media update must target exactly its own non-deleted row")
-require("let duplicate = deleted && state.messages.contains" in store,
-        "same-second edited revisions must not be deduplicated as duplicate deletions")
+        "History store must support completing a reserved edited revision")
+postbox_update = "state.messages.firstIndex(where: { $0.userID == userID && $0.fakeID == fakeID && !$0.isDeleted })"
+sqlite_update = "UPDATE history SET media_path=?, mime_type=? WHERE user_id=? AND fake_id=? AND is_deleted=0"
+if postbox_update in store:
+    require("FileManager.default.fileExists(atPath: mediaPath)" in store,
+            "Postbox media completion must reject missing archive files")
+elif sqlite_update in store:
+    require("userID: Int64" in store and "fakeID: Int64" in store
+            and "sqlite3_changes(database) == 1" in store
+            and "FileManager.default.fileExists(atPath: mediaPath)" in store,
+            "SQLite media completion must update exactly one account-scoped pending revision")
+else:
+    raise SystemExit("Before media completion method has neither Postbox nor SQLite implementation")
+
+postbox_duplicate_gate = "let duplicate = deleted && state.messages.contains"
+sqlite_duplicate_gate = "guard message.isDeleted else {"
+require(postbox_duplicate_gate in store or sqlite_duplicate_gate in store,
+        "same-second edited revisions must remain distinct in Postbox and SQLite")
+
 clear_start = store.find("public static func clearAll(")
-clear_end = store.find("private static func append(", clear_start)
+clear_end = store.find("public static func cacheReceived(", clear_start)
 require(clear_start >= 0 and clear_end > clear_start,
         "History clearAll method boundaries")
 clear_body = store[clear_start:clear_end]
-require("var state = read(transaction: transaction)" in clear_body
-        and "state.messages.removeAll()" in clear_body
-        and "AyuPostboxHistoryState()" not in clear_body,
-        "clearing History must not recycle a fakeID still held by an async Before download")
+if "state.messages.removeAll()" in clear_body:
+    require("var state = read(transaction: transaction)" in clear_body
+            and "AyuPostboxHistoryState()" not in clear_body,
+            "Postbox History clear must preserve the monotonic fakeID counter")
+elif 'for table in ["history", "received_cache"]' in clear_body:
+    require("DELETE FROM history WHERE user_id=" in clear_body
+            and "DELETE FROM sqlite_sequence" not in clear_body,
+            "SQLite History clear must not reset AUTOINCREMENT revision IDs")
+else:
+    raise SystemExit("History clearAll must preserve revision IDs during pending Before downloads")
+
 revisions_start = store.find("public static func revisions(")
-revisions_end = store.find("public static func appendDeleted", revisions_start)
-require(revisions_start >= 0 and revisions_end > revisions_start, "revision query boundaries")
-revisions = store[revisions_start:revisions_end]
-for marker in (
-    "!$0.isDeleted",
-    "$0.userID == userID",
-    "$0.dialogID == dialogID",
-    "$0.messageID == messageID",
-    "messages.sorted { $0.fakeID > $1.fakeID }",
-):
-    require(marker in revisions, f"revision ordering/filter {marker!r}")
+if revisions_start < 0:
+    raise SystemExit("History revision query is missing")
+if postbox_update in store:
+    revisions_end = store.find("public static func appendDeleted", revisions_start)
+    require(revisions_end > revisions_start, "Postbox revision query boundaries")
+    revisions = store[revisions_start:revisions_end]
+    for marker in (
+        "!$0.isDeleted",
+        "$0.userID == userID",
+        "$0.dialogID == dialogID",
+        "$0.messageID == messageID",
+        "messages.sorted { $0.fakeID > $1.fakeID }",
+    ):
+        require(marker in revisions, f"Postbox revision ordering/filter {marker!r}")
+else:
+    revisions_end = store.find("// MARK: - History writes", revisions_start)
+    require(revisions_end > revisions_start, "SQLite revision query boundaries")
+    revisions = store[revisions_start:revisions_end]
+    require("is_deleted=0 ORDER BY fake_id DESC LIMIT ?" in revisions,
+            "SQLite revisions must be scoped to edited rows and returned newest first")
 
 # Explicit Save must still use the existing collision-safe saved/king flow.
 require("revisionSuffix: String? = nil" in archive, "Saved API must support a unique Before revision suffix")
