@@ -91,8 +91,10 @@ require("previousMessage.isCopyProtected()" not in edit_block,
         "Before must work in copy-protected groups and channels")
 require("!previousMessage.containsSecretMedia" in edit_block,
         "secret media must remain excluded")
-require("!previousMessage.containsSecretMedia,\n                   let editedAttribute" in edit_block,
-        "secret-media edits must be skipped entirely, not stored as text-only revisions")
+require("!previousMessage.containsSecretMedia" in edit_block and "let editedAttribute" not in edit_block,
+        "secret-media edits must be skipped without relying on Telegram's edited timestamp")
+require("message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0" in edit_block,
+        "optional edit timestamps remain a secondary change signal when available")
 reserve_at = edit_block.find("AyuGramPostboxHistoryStore.appendEdited(")
 fetch_helper_at = edit_block.find("ayuGramCaptureEditedMessageAfterMediaFetch(")
 require(reserve_at >= 0 and fetch_helper_at > reserve_at,
