@@ -354,7 +354,7 @@ require('let savedStem = revisionSuffix.map { "\\(baseSavedStem)-\\($0)" } ?? ba
 # Both UI entry points must inspect the newest edit, not fall back to an older successful revision.
 require(menu.count('ContextMenuActionItem(text: "Before"') == 2,
         "exactly two Before entry points")
-message_before_guard = 'if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia,\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {'
+message_before_guard = 'if !message.containsSecretMedia,\n            AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory != false {'
 require(message_before_guard in menu,
         "message-menu Before remains available after media removal while edit-history capture is enabled")
 message_before_guard_start = menu.find(message_before_guard)
@@ -363,12 +363,15 @@ require(message_before_guard_start >= 0 and message_before_action > message_befo
         "the history-only Before guard must directly precede its menu action")
 require("message.effectiveMedia.contains(where: { media in" not in menu[message_before_guard_start:message_before_action],
         "message-menu Before must not depend on current media still existing")
-require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory == true {' in menu,
+require('if !message.containsSecretMedia && AyuGramRuntime.settings(accountID: context.account.peerId.toInt64())?.saveMessagesHistory != false {' in menu,
         "gallery Before uses the same setting and secret-media policy")
 require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia, !message.isCopyProtected() {' not in menu,
         "message-menu Before must not contain the old copy-protection gate")
 require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && !isCopyProtected {' not in menu,
         "gallery Before must not contain the old copy-protection gate")
+require(!menu.includes("if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia") &&
+        !menu.includes("if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia"),
+        "Before visibility must not depend on Telegram's edited marker")
 require("values.first(where:" not in menu and "savedRevisions.first(where:" not in menu,
         "Before must not silently show an older edit when the newest media failed")
 require("values.first" in menu and "savedRevisions.first" in menu,
