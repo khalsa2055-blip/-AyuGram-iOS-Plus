@@ -371,9 +371,10 @@ require('}), message.attributes.contains(where: { $0 is EditedMessageAttribute }
         "message-menu Before must not contain the old copy-protection gate")
 require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia && !isCopyProtected {' not in menu,
         "gallery Before must not contain the old copy-protection gate")
-require(!menu.includes("if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia") &&
-        !menu.includes("if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia"),
-        "Before visibility must not depend on Telegram's edited marker")
+require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }) && !message.containsSecretMedia' not in menu,
+        "gallery Before visibility must not require Telegram's edited marker")
+require('if message.attributes.contains(where: { $0 is EditedMessageAttribute }), !message.containsSecretMedia' not in menu,
+        "message-menu Before visibility must not require Telegram's edited marker")
 require("values.first(where:" not in menu and "savedRevisions.first(where:" not in menu,
         "Before must not silently show an older edit when the newest media failed")
 require("values.first" in menu and "savedRevisions.first" in menu,
