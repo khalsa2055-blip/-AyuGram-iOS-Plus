@@ -1292,8 +1292,10 @@ if 'ContextMenuActionItem(text: "قبل"' in menu:
     raise SystemExit("Duplicate Arabic Before action remains")
 if menu.count('ContextMenuActionItem(text: "Before"') != 2:
     raise SystemExit("Expected one guarded Before action for messages and one for gallery")
-if menu.count("limit: 500") < 2 or "savedRevisions.first(where: { revision in" not in menu or "values.first(where: { revision in" not in menu:
-    raise SystemExit("Before must fall back across shared History revisions with existing media files")
+if menu.count("limit: 500") < 2 or "savedRevisions.first" not in menu or "values.first" not in menu:
+    raise SystemExit("Before must inspect the newest History revision in both entry points")
+if "savedRevisions.first(where:" in menu or "values.first(where:" in menu:
+    raise SystemExit("Before must not fall back to an older media revision when the newest edit is unavailable")
 
 # Keep preview-only interaction checks out of ChatController's giant initializer.
 # Each callback is wrapped independently inside ChatControllerInteraction so Swift
