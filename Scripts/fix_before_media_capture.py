@@ -376,6 +376,8 @@ for required in (
     "AyuGramMediaArchive.archive(",
     'revisionKey: "edit-\\(revisionFakeID)"',
     "AyuGramPostboxHistoryStore.updateEditedMedia(",
+    "userID: accountID",
+    "fakeID: revisionFakeID",
     "fetchSignal.startStandalone(",
     "postbox.transaction { _ in",
     "fetchNextResource(0)",
