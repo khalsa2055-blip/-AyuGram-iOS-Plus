@@ -166,10 +166,15 @@ fetch_start = helper.find("fetchSignal.startStandalone(", fetch_function_start)
 finish_call = helper.find("finishCapture()", fetch_function_start)
 update_start = helper.find("AyuGramPostboxHistoryStore.updateEditedMedia(", archive_start)
 release_after_update = helper.find("releaseRetainedResources()", update_start)
-require(keep_start >= 0 and fetch_start > fetch_function_start,
+require(keep_start >= 0 and fetch_function_start > keep_start and fetch_start > fetch_function_start,
         "MediaBox resources must be pinned before the fetch")
-require(archive_start > finish_function_start and finish_call > fetch_start and update_start > archive_start,
-        "all resources must fetch successfully before archive and row update")
+finish_guard_start = helper.find("guard index < resources.count else", fetch_function_start)
+require(archive_start > finish_function_start
+        and finish_guard_start > fetch_function_start
+        and finish_call > finish_guard_start
+        and finish_call < fetch_start
+        and update_start > archive_start,
+        "archive and row update must run only after the resource loop reaches its completed state")
 require(release_after_update > update_start,
         "resource pins must remain alive through archive and Postbox update")
 barrier_start = helper.find("postbox.transaction { _ in")
