@@ -1566,11 +1566,13 @@ if "public static func updateEditedMedia(" not in source:
 # collapse two edits that happen in the same second with identical text/media.
 duplicate_anchor = '''    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
         let statement = try prepare(database, """
+'''
 duplicate_replacement = '''    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
         guard message.isDeleted else {
             return false
         }
         let statement = try prepare(database, """
+'''
 if duplicate_replacement not in source:
     if source.count(duplicate_anchor) != 1:
         raise SystemExit("SQLite edit deduplication anchor is not unique")
