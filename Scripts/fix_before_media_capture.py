@@ -700,7 +700,9 @@ if "let editResponseSignal = network.request(Api.functions.messages.editMessage(
 response_anchor = """                |> mapToSignal { result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
                     if let result = result {"""
 response_replacement = """                return combineLatest(
-                    beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in },
+                    beforeEditPreparation.fetchSignal |> mapError { error -> RequestEditMessageInternalError in
+                        switch error {}
+                    },
                     editResponseSignal
                 )
                 |> mapToSignal { _, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
