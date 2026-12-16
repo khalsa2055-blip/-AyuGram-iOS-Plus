@@ -38,6 +38,30 @@ jobs:
       - name: Checkout project
         uses: actions/checkout@v5
 
+      - name: Validate Python integration scripts before cloning Telegram
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          scripts = (
+              "Scripts/harden_ayugram_history.py",
+              "Scripts/fix_before_media_capture.py",
+              "Scripts/verify_before_media_capture.py",
+              "Scripts/harden_four_feature_storage.py",
+              "Scripts/apply_four_feature_ui.py",
+              "Scripts/restore_deleted_messages_in_chat.py",
+              "Scripts/harden_deleted_timestamp_sentinel.py",
+              "Scripts/use_sqlite_deleted_history.py",
+              "Scripts/harden_receive_media_archival.py",
+              "Scripts/inject_ayugram_history_test.py",
+              "Scripts/apply_ios27_scene_lifecycle.py",
+          )
+          for name in scripts:
+              path = Path(name)
+              compile(path.read_text(encoding="utf-8"), str(path), "exec")
+              print("PASS: Python syntax", name)
+          PY
+
       - name: Restore Bazel repository cache
         uses: actions/cache@v4
         with:
