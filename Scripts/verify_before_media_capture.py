@@ -312,9 +312,18 @@ require(postbox_duplicate_gate in store or sqlite_duplicate_gate in store,
         "same-second edited revisions must remain distinct in Postbox and SQLite")
 
 clear_start = store.find("public static func clearAll(")
-clear_end = store.find("public static func cacheReceived(", clear_start)
-require(clear_start >= 0 and clear_end > clear_start,
-        "History clearAll method boundaries")
+require(clear_start >= 0, "History clearAll method is missing")
+# The first verification runs against the original Postbox store, where
+# clearAll is followed by the private append helper. A second verification
+# runs after the SQLite conversion, where cacheReceived follows clearAll.
+# Accept both real layouts and slice only through the next method.
+clear_end_candidates = [
+    store.find("private static func append(", clear_start),
+    store.find("public static func cacheReceived(", clear_start),
+]
+clear_end_candidates = [position for position in clear_end_candidates if position > clear_start]
+clear_end = min(clear_end_candidates) if clear_end_candidates else -1
+require(clear_end > clear_start, "History clearAll method boundaries")
 clear_body = store[clear_start:clear_end]
 if "state.messages.removeAll()" in clear_body:
     require("var state = read(transaction: transaction)" in clear_body
