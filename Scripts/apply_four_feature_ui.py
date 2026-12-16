@@ -119,7 +119,7 @@ elif "init?(message: AyuMessage)" not in preview_class.group(0):
 else:
     for required in (
         "private let message: AyuMessage",
-        'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\(self.message.fakeID)")',
+        r'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\(self.message.fakeID)")',
         "#selector(saveOriginalMedia)",
     ):
         if required not in preview_class.group(0):
