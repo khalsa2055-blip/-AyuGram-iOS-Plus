@@ -392,7 +392,8 @@ if "state.messages.removeAll()" in clear_body:
             and "AyuPostboxHistoryState()" not in clear_body,
             "Postbox History clear must preserve the monotonic fakeID counter")
 elif 'for table in ["history", "received_cache"]' in clear_body:
-    require("DELETE FROM history WHERE user_id=" in clear_body
+    require('for table in ["history", "received_cache"]' in clear_body
+            and "DELETE FROM \\(table) WHERE user_id=\\(accountID)" in clear_body
             and "DELETE FROM sqlite_sequence" not in clear_body,
             "SQLite History clear must not reset AUTOINCREMENT revision IDs")
 else:
