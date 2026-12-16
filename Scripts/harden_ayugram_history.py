@@ -583,12 +583,12 @@ if new_duplicate_gate not in store_text:
         raise SystemExit("Postbox History duplicate gate anchor is not unique")
     store_text = store_text.replace(old_duplicate_gate, new_duplicate_gate, 1)
 
-update_media_method = """    public static func updateEditedMedia(transaction: Transaction, fakeID: Int64, mediaPath: String, mimeType: String?) {
+update_media_method = """    public static func updateEditedMedia(transaction: Transaction, userID: Int64, fakeID: Int64, mediaPath: String, mimeType: String?) {
         guard FileManager.default.fileExists(atPath: mediaPath) else {
             return
         }
         var state = read(transaction: transaction)
-        guard let index = state.messages.firstIndex(where: { $0.fakeID == fakeID && !$0.isDeleted }) else {
+        guard let index = state.messages.firstIndex(where: { $0.userID == userID && $0.fakeID == fakeID && !$0.isDeleted }) else {
             return
         }
         let existing = state.messages[index]
