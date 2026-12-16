@@ -228,6 +228,7 @@ for marker in (
     "postbox.mediaBox.keepResource(id: value.resource.id).start()",
     "combineLatest(fetchSignals)",
     "resources.map { value -> Signal<Bool, NoError> in",
+    "|> mapToSignal { _ -> Signal<Bool, FetchResourceError> in",
     "|> then(.single(true))",
     "return .single(false)",
 ):
@@ -269,6 +270,9 @@ for label, block in (
             f"{label} must use the original resource references prepared before the RPC")
 require(request_internal.count("mediaCapture: mediaFetchSucceeded ? beforeEditPreparation.mediaCapture : nil") == 2,
         "failed local prefetch must not archive incomplete original media in either edit path")
+require("|> mapToSignal { _ -> Signal<Bool, FetchResourceError> in" in request_helper
+        and "|> then(.single(true))" in request_helper,
+        "local prefetch must emit success only after the complete fetch finishes")
 require("|> `catch` { _ -> Signal<Bool, NoError> in" in request_helper
         and "return .single(false)" in request_helper,
         "failed local prefetch must remain distinguishable from successful media fetch")

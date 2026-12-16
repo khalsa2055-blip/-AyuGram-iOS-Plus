@@ -604,7 +604,11 @@ private func ayuGramPrepareRequestEditMedia(
             maxRetries: 3,
             onQueue: Queue.concurrentDefaultQueue()
         )
-        |> ignoreValues
+        |> mapToSignal { _ -> Signal<Bool, FetchResourceError> in
+            // Wait until fetchedMediaResource finishes; a progress event is not
+            // proof that the complete original file is available for archiving.
+            return .complete()
+        }
         |> then(.single(true))
         |> __CATCH__ { _ -> Signal<Bool, NoError> in
             return .single(false)
@@ -800,6 +804,8 @@ if request_source.count("private func ayuGramCaptureRequestEditSnapshot(") != 1:
     raise SystemExit("RequestEditMessage must define exactly one local pre-edit capture helper")
 if request_source.count("mediaCapture: mediaFetchSucceeded ? beforeEditPreparation.mediaCapture : nil") != 2:
     raise SystemExit("Both local edit response paths must reject incomplete original-media prefetches")
+if "|> mapToSignal { _ -> Signal<Bool, FetchResourceError> in" not in request_source:
+    raise SystemExit("Local edit prefetch must preserve Bool output while waiting for fetch completion")
 if "|> `catch` { _ -> Signal<Bool, NoError> in" not in request_source or "return .single(false)" not in request_source:
     raise SystemExit("Local edit media-fetch failure must be reported as false, not success")
 if "mapToSignal { mediaFetchSucceeded, result" not in request_source:
