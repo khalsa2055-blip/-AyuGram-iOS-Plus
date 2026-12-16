@@ -127,24 +127,28 @@ else:
 
 # The gallery Before row must also pass its archived AyuMessage into the
 # controller. That keeps both entry points on the exact same Save path.
-gallery_old_call_start = "guard let originalPath = savedRevisions.first(where: { revision in"
+gallery_old_call_starts = (
+    "guard let originalPath = savedRevisions.first?.mediaPath,",
+    "guard let originalPath = savedRevisions.first(where: { revision in",
+)
 gallery_old_call_end = "controllerInteraction.navigationController()?.present(preview, animated: true, completion: nil)"
-if gallery_old_call_start in menu:
-    if menu.count(gallery_old_call_start) != 1:
-        raise SystemExit("Expected one gallery Before original-path action")
-    call_start = menu.find(gallery_old_call_start)
+gallery_call_start = next((value for value in gallery_old_call_starts if value in menu), None)
+if gallery_call_start is not None:
+    if sum(menu.count(value) for value in gallery_old_call_starts) != 1:
+        raise SystemExit("Expected exactly one legacy gallery Before original-path action")
+    call_start = menu.find(gallery_call_start)
     call_end = menu.find(gallery_old_call_end, call_start)
     if call_end < 0:
         raise SystemExit("Gallery Before preview presentation anchor is missing")
     call_end += len(gallery_old_call_end)
     old_call = menu[call_start:call_end]
     if "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))" not in old_call:
-        raise SystemExit("Gallery Before action does not use the expected legacy preview initializer")
+        raise SystemExit("Gallery Before action does not use the expected legacy URL preview initializer")
     gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first,
                               let originalPath = originalMessage.mediaPath,
                               FileManager.default.fileExists(atPath: originalPath),
                               let preview = AyuGramOriginalMediaPreviewController(message: originalMessage) else {
-                            controllerInteraction.displayUndo(.info(title: nil, text: "Original media is not available", timeout: 2.0, customUndoText: nil))
+                            controllerInteraction.displayUndo(.info(title: nil, text: "The latest original media is unavailable.", timeout: 2.0, customUndoText: nil))
                             return
                         }
                         let previewNavigation = UINavigationController(rootViewController: preview)
