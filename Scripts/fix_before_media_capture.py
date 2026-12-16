@@ -98,6 +98,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         let _ = postbox.transaction { transaction in
             AyuGramPostboxHistoryStore.updateEditedMedia(
                 transaction: transaction,
+                userID: accountID,
                 fakeID: revisionFakeID,
                 mediaPath: archivedPath,
                 mimeType: archived.mimeType
