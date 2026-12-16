@@ -1564,9 +1564,9 @@ if "public static func updateEditedMedia(" not in source:
 
 # Edited revisions are event records, not duplicate deletion events. Never
 # collapse two edits that happen in the same second with identical text/media.
-duplicate_anchor = """    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
+duplicate_anchor = '''    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
         let statement = try prepare(database, """
-duplicate_replacement = """    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
+duplicate_replacement = '''    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
         guard message.isDeleted else {
             return false
         }
