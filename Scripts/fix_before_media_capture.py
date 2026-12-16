@@ -807,7 +807,34 @@ if request_source[channel_start:channel_end].count("ayuGramCaptureRequestEditSna
 if "guard !previousMessage.containsSecretMedia else {" not in request_source:
     raise SystemExit("Local RequestEdit capture must skip secret-media messages entirely")
 request_edit_path.write_text(request_source, encoding="utf-8")
+
+# TelegramCore now imports AyuGramIOS from the incoming and local edit paths.
+# AyuGramIOS intentionally depends only on Postbox, so this adds a one-way
+# dependency and does not create a TelegramCore <-> AyuGramIOS cycle.
+telegram_core_build_path = root / "submodules/TelegramCore/BUILD"
+ayugram_build_path = root / "submodules/AyuGramIOS/BUILD"
+if not telegram_core_build_path.is_file() or not ayugram_build_path.is_file():
+    raise SystemExit("TelegramCore/AyuGramIOS BUILD files are required for Before integration")
+telegram_core_build = telegram_core_build_path.read_text(encoding="utf-8")
+ayugram_build = ayugram_build_path.read_text(encoding="utf-8")
+core_dep = '"//submodules/AyuGramIOS:AyuGramIOS",'
+postbox_dep = '"//submodules/Postbox:Postbox",'
+if core_dep not in telegram_core_build:
+    if telegram_core_build.count(postbox_dep) != 1:
+        raise SystemExit("TelegramCore Postbox dependency anchor is not unique")
+    telegram_core_build = telegram_core_build.replace(
+        postbox_dep,
+        postbox_dep + "\n        " + core_dep,
+        1
+    )
+if '"//submodules/TelegramCore:TelegramCore"' in ayugram_build or '"//submodules/TelegramUI:TelegramUI"' in ayugram_build:
+    raise SystemExit("AyuGramIOS must not depend on TelegramCore or TelegramUI; dependency cycle risk")
+if core_dep not in telegram_core_build:
+    raise SystemExit("TelegramCore does not declare its AyuGramIOS dependency")
+telegram_core_build_path.write_text(telegram_core_build, encoding="utf-8")
+
 print("Applied pre-edit media fetch to Telegram's local RequestEditMessage path.")
+print("Added the one-way TelegramCore -> AyuGramIOS Bazel dependency without a cycle.")
 print("Verified original media fetch starts before RPC completion and capture runs before Postbox replacement.")
 
 print("PASS: Before archives edits even when Telegram hides the edited timestamp.")
