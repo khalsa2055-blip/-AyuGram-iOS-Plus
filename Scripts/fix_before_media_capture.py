@@ -179,10 +179,10 @@ new_capture = r'''case let .EditMessage(id, message):
                 var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
                 if let previousMessage = transaction.getMessage(id),
                    !previousMessage.containsSecretMedia,
-                   let editedAttribute = message.attributes.compactMap({ $0 as? EditedMessageAttribute }).first,
                    (previousMessage.text != message.text
                        || !areMediaArraysEqual(previousMessage.effectiveMedia, message.media)
-                       || editedAttribute.date > (previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0)) {
+                       || (message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0)
+                           > (previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0)) {
                     var mediaCapture: AyuMessageMediaCapture?
                     var mediaResources: [AyuGramBeforeMediaResource] = []
                     if !previousMessage.containsSecretMedia {
@@ -295,7 +295,7 @@ new_capture = r'''case let .EditMessage(id, message):
                     }()
 
                     let editDate = max(
-                        editedAttribute.date,
+                        message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0,
                         previousMessage.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0
                     )
                     if let mediaCapture, !mediaResources.isEmpty {
@@ -415,8 +415,10 @@ if final_block.count("resourceInfos.append(AyuMediaResourceInfo(") != 4:
     raise SystemExit("Expected photo, image video representations, embedded video and file-video resources")
 if final_block.count("senderName: senderName") != 1 or final_block.count("fromName: senderName") != 1:
     raise SystemExit("Pre-edit sender name must reach both pending and immediate history snapshots")
-if "!editedAttribute.isHidden" in final_block:
-    raise SystemExit("Before must archive edits even when Telegram hides the edited timestamp")
+if "let editedAttribute" in final_block:
+    raise SystemExit("Before capture must not depend on Telegram attaching an edited timestamp attribute")
+if "message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0" not in final_block:
+    raise SystemExit("Optional Telegram edit timestamps must remain a secondary change signal")
 if "areMediaArraysEqual(previousMessage.effectiveMedia, message.media)" not in final_block:
     raise SystemExit("State-manager replay must skip an edit already committed by RequestEditMessage")
 if "!previousMessage.containsSecretMedia" not in final_block:
