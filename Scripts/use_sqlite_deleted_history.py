@@ -1522,6 +1522,69 @@ for old, new, expected, label in cleanup_replacements:
     source = source.replace(old, new)
 
 
+# Keep Before's asynchronous media completion working after the SQLite
+# replacement. The media fetch reserves an edited row synchronously, then
+# attaches its archived file by the stable (account_id, fake_id) pair.
+update_media_method = """    public static func updateEditedMedia(
+        transaction: Transaction,
+        userID: Int64,
+        fakeID: Int64,
+        mediaPath: String,
+        mimeType: String?
+    ) {
+        guard FileManager.default.fileExists(atPath: mediaPath) else {
+            return
+        }
+        migrateLegacyIfNeeded(transaction: transaction, accountID: userID)
+        _ = withDatabase(accountID: userID) { database in
+            try withTransaction(database) {
+                let statement = try prepare(database, "UPDATE history SET media_path=?, mime_type=? WHERE user_id=? AND fake_id=? AND is_deleted=0")
+                defer { sqlite3_finalize(statement) }
+                try bind([
+                    .text(mediaPath),
+                    .optionalText(mimeType),
+                    .integer(userID),
+                    .integer(fakeID)
+                ], to: statement)
+                guard sqlite3_step(statement) == SQLITE_DONE else {
+                    throw StoreError.sqlite(errorMessage(database))
+                }
+                return sqlite3_changes(database) == 1
+            }
+        }
+    }
+
+"""
+update_anchor = """    public static func clearDeleted(
+"""
+if "public static func updateEditedMedia(" not in source:
+    if source.count(update_anchor) != 1:
+        raise SystemExit("SQLite clearDeleted insertion anchor is not unique")
+    source = source.replace(update_anchor, update_media_method + update_anchor, 1)
+
+# Edited revisions are event records, not duplicate deletion events. Never
+# collapse two edits that happen in the same second with identical text/media.
+duplicate_anchor = """    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
+        let statement = try prepare(database, """
+duplicate_replacement = """    private static func historyDuplicateExists(_ database: OpaquePointer, message: AyuMessage) throws -> Bool {
+        guard message.isDeleted else {
+            return false
+        }
+        let statement = try prepare(database, """
+if duplicate_replacement not in source:
+    if source.count(duplicate_anchor) != 1:
+        raise SystemExit("SQLite edit deduplication anchor is not unique")
+    source = source.replace(duplicate_anchor, duplicate_replacement, 1)
+
+for marker in (
+    "public static func updateEditedMedia(",
+    "UPDATE history SET media_path=?, mime_type=? WHERE user_id=? AND fake_id=? AND is_deleted=0",
+    "sqlite3_changes(database) == 1",
+    "guard message.isDeleted else {",
+):
+    if marker not in source:
+        raise SystemExit(f"SQLite Before integration invariant missing: {marker}")
+
 store_path.write_text(source, encoding="utf-8")
 
 build = build_path.read_text(encoding="utf-8")
@@ -1547,6 +1610,10 @@ required = [
     "history_edit_retention_lookup",
     "WHERE user_id=? AND is_deleted=0 AND fake_id NOT IN (",
     "public static func cacheReceived(",
+    "public static func updateEditedMedia(",
+    "UPDATE history SET media_path=?, mime_type=? WHERE user_id=? AND fake_id=? AND is_deleted=0",
+    "sqlite3_changes(database) == 1",
+    "guard message.isDeleted else {",
     "let keepExistingMedia = existing?.editDate == snapshot.editDate",
     "mediaPath: keepExistingMedia ? existing?.mediaPath : snapshot.mediaPath",
     "private final class DatabaseHandleStore: @unchecked Sendable",
