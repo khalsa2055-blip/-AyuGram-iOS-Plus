@@ -14,8 +14,10 @@ settings_store_path = root / "submodules/AyuGramIOS/Sources/AyuSettingsStore.swi
 menu_path = root / "submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift"
 delete_path = root / "submodules/TelegramCore/Sources/TelegramEngine/Messages/DeleteMessages.swift"
 request_edit_path = root / "submodules/TelegramCore/Sources/PendingMessages/RequestEditMessage.swift"
+telegram_core_build_path = root / "submodules/TelegramCore/BUILD"
+ayugram_build_path = root / "submodules/AyuGramIOS/BUILD"
 
-for path in (state_path, archive_path, capture_path, store_path, settings_path, settings_store_path, menu_path, delete_path, request_edit_path):
+for path in (state_path, archive_path, capture_path, store_path, settings_path, settings_store_path, menu_path, delete_path, request_edit_path, telegram_core_build_path, ayugram_build_path):
     if not path.is_file():
         raise SystemExit(f"Before verification source missing: {path}")
 
@@ -28,6 +30,8 @@ settings_store = settings_store_path.read_text(encoding="utf-8")
 menu = menu_path.read_text(encoding="utf-8")
 delete = delete_path.read_text(encoding="utf-8")
 request_edit = request_edit_path.read_text(encoding="utf-8")
+telegram_core_build = telegram_core_build_path.read_text(encoding="utf-8")
+ayugram_build = ayugram_build_path.read_text(encoding="utf-8")
 request_edit = request_edit_path.read_text(encoding="utf-8")
 
 
@@ -178,6 +182,17 @@ require("fetchNextResource(index + 1)" not in helper.split("error: { _ in", 1)[1
         "failed media fetch must abort instead of silently skipping the resource")
 require("fetchNextResource(index + 1)" in helper.split("completed:", 1)[1],
         "successful resources must advance through all media parts")
+
+# TelegramCore imports AyuGramIOS from both the local and incoming edit paths.
+# The Bazel graph must reflect that dependency, and AyuGramIOS must stay Postbox-only
+# to prevent a module cycle.
+require('"//submodules/AyuGramIOS:AyuGramIOS",' in telegram_core_build,
+        "TelegramCore Bazel target must depend on AyuGramIOS")
+require('"//submodules/Postbox:Postbox",' in ayugram_build,
+        "AyuGramIOS must depend on Postbox for its persisted message history")
+require('"//submodules/TelegramCore:TelegramCore"' not in ayugram_build
+        and '"//submodules/TelegramUI:TelegramUI"' not in ayugram_build,
+        "AyuGramIOS must not introduce a circular TelegramCore/TelegramUI dependency")
 
 # Local edits use RequestEditMessage, which applies the RPC response to Postbox
 # directly before AccountStateManager replays the same update. Original resources
