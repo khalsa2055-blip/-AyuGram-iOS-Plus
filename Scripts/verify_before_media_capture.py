@@ -233,11 +233,15 @@ for marker in (
 request_internal = request_edit[request_helper_end:]
 prepare_call = request_internal.find("let beforeEditPreparation = ayuGramPrepareRequestEditMedia(")
 request_rpc = request_internal.find("let editResponseSignal = network.request(Api.functions.messages.editMessage(")
-request_join = request_internal.find("combineLatest(beforeEditPreparation.fetchSignal")
-require(prepare_call >= 0 and request_rpc > prepare_call and request_join > request_rpc,
+request_join = request_internal.find("return combineLatest(", request_rpc)
+fetch_gate = request_internal.find("beforeEditPreparation.fetchSignal |> mapError { error -> RequestEditMessageInternalError in", request_rpc)
+response_gate = request_internal.find("editResponseSignal", request_rpc)
+request_result_map = request_internal.find("|> mapToSignal { _, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in", request_join)
+require(prepare_call >= 0 and request_rpc > prepare_call and request_join > request_rpc
+        and fetch_gate > request_rpc and response_gate > request_rpc and request_result_map > request_join,
         "original media prefetch must start before the local edit RPC and gate Postbox replacement")
-require("beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in }" in request_internal,
-        "prefetch and edit RPC signals must use a compatible error type")
+require("switch error {}" in request_internal[fetch_gate:request_result_map],
+        "prefetch NoError must be exhaustively converted to the edit RPC error type")
 require("beforeEditPreparation.retainedResources.forEach { $0.dispose() }" in request_internal
         and "|> afterDisposed {" in request_internal,
         "local RequestEdit resources must stay pinned through response application and then release")
@@ -266,8 +270,8 @@ require(request_edit.count("ayuGramCaptureRequestEditSnapshot(") == 3,
 # AccountStateManager may replay the same local RPC update after RequestEditMessage
 # already committed it. That path must ignore an identical current/new revision.
 require("areMediaArraysEqual(previousMessage.effectiveMedia, message.media)" in edit_block
-        and "editedAttribute.date >" in edit_block,
-        "state-manager replay must deduplicate a local edit already committed by RequestEditMessage")
+        and "message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.max() ?? 0" in edit_block,
+        "state-manager replay must deduplicate a local edit already committed by RequestEditMessage without requiring an edited attribute")
 
 # The archive has to copy every resource and return nil on any incomplete set.
 require("guard copiedResourceCount == resources.count, let firstPath else" in archive,
