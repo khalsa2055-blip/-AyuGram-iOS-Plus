@@ -588,8 +588,8 @@ private func ayuGramPrepareRequestEditMedia(
     let retainedResources = resources.map { value in
         postbox.mediaBox.keepResource(id: value.resource.id).start()
     }
-    let fetchSignals: [Signal<Bool, NoError>] = resources.map { value in
-        return fetchedMediaResource(
+    let fetchSignals: [Signal<Bool, NoError>] = resources.map { value -> Signal<Bool, NoError> in
+        let fetchSignal: Signal<Bool, NoError> = fetchedMediaResource(
             mediaBox: postbox.mediaBox,
             userLocation: .peer(message.id.peerId),
             userContentType: value.contentType,
@@ -605,10 +605,11 @@ private func ayuGramPrepareRequestEditMedia(
             onQueue: Queue.concurrentDefaultQueue()
         )
         |> ignoreValues
-        |> __CATCH__ { _ -> Signal<Never, NoError> in
-            return .complete()
-        }
         |> then(.single(true))
+        |> __CATCH__ { _ -> Signal<Bool, NoError> in
+            return .single(false)
+        }
+        return fetchSignal
     }
     let fetchSignal: Signal<Bool, NoError>
     if fetchSignals.isEmpty {
@@ -710,7 +711,7 @@ response_replacement = """                return combineLatest(
                     },
                     editResponseSignal
                 )
-                |> mapToSignal { _, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
+                |> mapToSignal { mediaFetchSucceeded, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in
                     if let result = result {"""
 if response_replacement not in request_source:
     if request_source.count(response_anchor) != 1:
@@ -725,7 +726,7 @@ capture_replacement = """                                            transaction
                                                     mediaBox: postbox.mediaBox,
                                                     previousMessage: previousMessage,
                                                     updatedMessage: message,
-                                                    mediaCapture: beforeEditPreparation.mediaCapture,
+                                                    mediaCapture: mediaFetchSucceeded ? beforeEditPreparation.mediaCapture : nil,
                                                     accountID: accountPeerId.toInt64()
                                                 )
                                                 var updatedFlags = message.flags"""
@@ -797,6 +798,12 @@ for marker in (
         raise SystemExit(f"RequestEditMessage pre-edit capture marker missing: {marker}")
 if request_source.count("private func ayuGramCaptureRequestEditSnapshot(") != 1:
     raise SystemExit("RequestEditMessage must define exactly one local pre-edit capture helper")
+if request_source.count("mediaCapture: mediaFetchSucceeded ? beforeEditPreparation.mediaCapture : nil") != 2:
+    raise SystemExit("Both local edit response paths must reject incomplete original-media prefetches")
+if "|> `catch` { _ -> Signal<Bool, NoError> in" not in request_source or "return .single(false)" not in request_source:
+    raise SystemExit("Local edit media-fetch failure must be reported as false, not success")
+if "mapToSignal { mediaFetchSucceeded, result" not in request_source:
+    raise SystemExit("Local edit response must retain the media-prefetch result")
 if request_source.count("ayuGramCaptureRequestEditSnapshot(") < 3:
     raise SystemExit(f"RequestEditMessage is missing one or both edit capture call sites (found {request_source.count('ayuGramCaptureRequestEditSnapshot(')})")
 edit_start = request_source.find("case .updateEditMessage(let data):")

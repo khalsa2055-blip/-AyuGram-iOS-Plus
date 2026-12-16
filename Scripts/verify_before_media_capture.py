@@ -227,6 +227,9 @@ for marker in (
     "maxRetries: 3",
     "postbox.mediaBox.keepResource(id: value.resource.id).start()",
     "combineLatest(fetchSignals)",
+    "resources.map { value -> Signal<Bool, NoError> in",
+    "|> then(.single(true))",
+    "return .single(false)",
 ):
     require(marker in request_helper, f"RequestEditMessage prefetch marker {marker!r}")
 
@@ -236,7 +239,7 @@ request_rpc = request_internal.find("let editResponseSignal = network.request(Ap
 request_join = request_internal.find("return combineLatest(", request_rpc)
 fetch_gate = request_internal.find("beforeEditPreparation.fetchSignal |> mapError { error -> RequestEditMessageInternalError in", request_rpc)
 response_gate = request_internal.find("editResponseSignal", request_rpc)
-request_result_map = request_internal.find("|> mapToSignal { _, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in", request_join)
+request_result_map = request_internal.find("|> mapToSignal { mediaFetchSucceeded, result -> Signal<RequestEditMessageResult, RequestEditMessageInternalError> in", request_join)
 require(prepare_call >= 0 and request_rpc > prepare_call and request_join > request_rpc
         and fetch_gate > request_rpc and response_gate > request_rpc and request_result_map > request_join,
         "original media prefetch must start before the local edit RPC and gate Postbox replacement")
@@ -262,8 +265,13 @@ for label, block in (
     replacement_at = block.find("return .update(message.withUpdatedLocalTags")
     require(capture_at >= 0 and replacement_at > capture_at,
             f"{label} must capture its old Message before replacing Postbox media")
-    require("mediaCapture: beforeEditPreparation.mediaCapture" in block,
+    require("mediaCapture: mediaFetchSucceeded ? beforeEditPreparation.mediaCapture : nil" in block,
             f"{label} must use the original resource references prepared before the RPC")
+require(request_internal.count("mediaCapture: mediaFetchSucceeded ? beforeEditPreparation.mediaCapture : nil") == 2,
+        "failed local prefetch must not archive incomplete original media in either edit path")
+require("|> `catch` { _ -> Signal<Bool, NoError> in" in request_helper
+        and "return .single(false)" in request_helper,
+        "failed local prefetch must remain distinguishable from successful media fetch")
 require(request_edit.count("ayuGramCaptureRequestEditSnapshot(") == 3,
         "one local pre-edit capture helper and exactly two RPC update call sites")
 
