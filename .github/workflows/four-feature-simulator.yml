@@ -304,6 +304,9 @@ jobs:
           python3 ../Scripts/harden_deleted_timestamp_sentinel.py
           python3 ../Scripts/use_sqlite_deleted_history.py
           python3 ../Scripts/harden_receive_media_archival.py
+          # Run the detailed Before verifier after SQLite and receive-media hardening,
+          # because these final build passes rewrite shared History and TelegramCore files.
+          python3 "$GITHUB_WORKSPACE/Scripts/verify_before_media_capture.py"
           # The simulator is intentionally unauthenticated. Verify the production
           # deleted-message route and Postbox persistence at source level; do not
           # require an AccountContext smoke report that cannot exist before login.
