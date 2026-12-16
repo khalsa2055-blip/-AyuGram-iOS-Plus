@@ -222,8 +222,8 @@ request_rpc = request_internal.find("let editResponseSignal = network.request(Ap
 request_join = request_internal.find("beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in }")
 require(prepare_call >= 0 and request_rpc > prepare_call and request_join > request_rpc,
         "original media prefetch must start before the local edit RPC and gate Postbox replacement")
-require("beforeEditPreparation.fetchSignal |> mapError { _ -> RequestEditMessageInternalError in }" in request_internal,
-        "prefetch and edit RPC signals must use a compatible error type")
+require("beforeEditPreparation.fetchSignal |> mapError { error -> RequestEditMessageInternalError in\\n                        switch error {}\\n                    }" in request_internal,
+        "prefetch NoError must be exhaustively converted before combining it with the edit RPC signal")
 require("beforeEditPreparation.retainedResources.forEach { $0.dispose() }" in request_internal
         and "|> afterDisposed {" in request_internal,
         "local RequestEdit resources must stay pinned through response application and then release")
