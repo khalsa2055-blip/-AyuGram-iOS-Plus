@@ -239,6 +239,10 @@ jobs:
         working-directory: telegram-ios
         run: python3 "$GITHUB_WORKSPACE/Scripts/harden_receive_media_archival.py"
 
+      - name: Verify Before after final SQLite and receive-media transformations
+        working-directory: telegram-ios
+        run: python3 "$GITHUB_WORKSPACE/Scripts/verify_before_media_capture.py"
+
       - name: Backport and parse iOS 27 Scene lifecycle
         working-directory: telegram-ios
         run: |
