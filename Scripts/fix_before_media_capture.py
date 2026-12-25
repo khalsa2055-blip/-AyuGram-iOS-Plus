@@ -63,6 +63,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         releaseRetainedResources()
     }
 
+    // [validate-simulator] Recheck the full cache-first Before lifecycle on Simulator.
     func hasCompleteLocalResource(_ value: AyuGramBeforeMediaResource) -> Bool {
         guard let path = mediaBox.completedResourcePath(value.resource),
               FileManager.default.fileExists(atPath: path),
