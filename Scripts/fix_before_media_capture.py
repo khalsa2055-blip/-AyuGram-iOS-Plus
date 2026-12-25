@@ -90,7 +90,7 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
             return false
         }
         for index in 0..<resourceCount {
-            guard let file = files.first(where: { $0.lastPathComponent.hasPrefix("\\(index).") }) else {
+            guard let file = files.first(where: { $0.lastPathComponent.hasPrefix("\(index).") }) else {
                 return false
             }
             let fileValues = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
@@ -411,6 +411,12 @@ for required in (
     "retryOnError: { _ in true }",
     "maxRetries: 3",
     "completedResourcePath(value.resource)",
+    "func hasCompleteArchivedResources(_ firstResourcePath: String, resourceCount: Int) -> Bool",
+    "for index in 0..<resourceCount",
+    'lastPathComponent.hasPrefix("\\(index).")',
+    "fileValues?.isRegularFile == true",
+    "(fileValues?.fileSize ?? 0) > 0",
+    "hasCompleteArchivedResources(archivedPath, resourceCount: resources.count)",
     "guard settingsStore?.settings.saveMessagesHistory == true else {",
     "AyuGramMediaArchive.archive(",
     'revisionKey: "edit-\\(revisionFakeID)"',
