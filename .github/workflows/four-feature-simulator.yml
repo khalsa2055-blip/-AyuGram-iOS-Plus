@@ -25,6 +25,7 @@ on:
   push:
     branches:
       - feature/four-feature-integration
+      - fix/before-cache-first-580
     paths:
       - '.github/workflows/four-feature-simulator.yml'
       - '.github/history-menu-smoke.py'
