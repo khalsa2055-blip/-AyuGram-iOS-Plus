@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# [build-device-ipa] Build the iPhone candidate after cache-first Before validation passes.
 """Capture the pre-edit media before Telegram replaces the message.
 
 The original Telegram MediaReference is preserved for every resource so the
