@@ -75,6 +75,32 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         return size.int64Value > 0
     }
 
+    // Match the receive-cache archive rule: do not publish a revision unless
+    // every expected resource was copied as a complete, non-empty file.
+    func hasCompleteArchivedResources(_ firstResourcePath: String, resourceCount: Int) -> Bool {
+        guard resourceCount > 0 else {
+            return false
+        }
+        let directory = URL(fileURLWithPath: firstResourcePath).deletingLastPathComponent()
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return false
+        }
+        for index in 0..<resourceCount {
+            guard let file = files.first(where: { $0.lastPathComponent.hasPrefix("\\(index).") }) else {
+                return false
+            }
+            let fileValues = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard fileValues?.isRegularFile == true, (fileValues?.fileSize ?? 0) > 0 else {
+                return false
+            }
+        }
+        return true
+    }
+
     func finishCapture() {
         guard settingsStore?.settings.saveMessagesHistory == true else {
             abortCapture()
@@ -92,7 +118,8 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
               FileManager.default.fileExists(atPath: archivedPath),
               let attributes = try? FileManager.default.attributesOfItem(atPath: archivedPath),
               let size = attributes[.size] as? NSNumber,
-              size.int64Value > 0 else {
+              size.int64Value > 0,
+              hasCompleteArchivedResources(archivedPath, resourceCount: resources.count) else {
             abortCapture()
             return
         }
