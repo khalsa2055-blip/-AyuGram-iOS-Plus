@@ -185,10 +185,14 @@ barrier_start = helper.find("postbox.transaction { _ in")
 barrier_fetch_start = helper.find("fetchNextResource(0)", barrier_start)
 require(barrier_start > fetch_start and barrier_fetch_start > barrier_start,
         "network fetch must wait for the original Telegram update transaction to commit")
-require("error: { _ in\n                abortCapture()" in helper,
-        "a failed bounded fetch must not be treated as a successful media capture")
-require("fetchNextResource(index + 1)" not in helper.split("error: { _ in", 1)[1].split("completed:", 1)[0],
-        "failed media fetch must abort instead of silently skipping the resource")
+remote_error_block = helper.split("error: { _ in", 1)[1].split("completed:", 1)[0]
+require("error: { _ in" in helper and "abortCapture()" in remote_error_block,
+        "a failed bounded fetch must never be treated as success when no complete local copy exists")
+require("if hasCompleteLocalResource(value)" in remote_error_block
+        and "fetchNextResource(index + 1)" in remote_error_block,
+        "a failed media reference refresh may continue only when the original local resource is complete")
+require(remote_error_block.find("if hasCompleteLocalResource(value)") < remote_error_block.find("abortCapture()"),
+        "Before must verify the local file before deciding whether to abort")
 require("fetchNextResource(index + 1)" in helper.split("completed:", 1)[1],
         "successful resources must advance through all media parts")
 remote_value_at = helper.find("let value = resources[index]", fetch_function_start)
