@@ -128,7 +128,9 @@ for marker in (
     "maxRetries: 3",
     "guard settingsStore?.settings.saveMessagesHistory == true else {",
     "mediaBox.keepResource(id: value.resource.id).start()",
+    "func hasCompleteLocalResource(_ value: AyuGramBeforeMediaResource) -> Bool",
     "completedResourcePath(value.resource)",
+    "if hasCompleteLocalResource(value)",
     "FileManager.default.fileExists(atPath: path)",
     "size.int64Value > 0",
     "fetchSignal.startStandalone(",
@@ -189,6 +191,16 @@ require("fetchNextResource(index + 1)" not in helper.split("error: { _ in", 1)[1
         "failed media fetch must abort instead of silently skipping the resource")
 require("fetchNextResource(index + 1)" in helper.split("completed:", 1)[1],
         "successful resources must advance through all media parts")
+remote_value_at = helper.find("let value = resources[index]", fetch_function_start)
+remote_cache_at = helper.find("if hasCompleteLocalResource(value)", remote_value_at)
+remote_fetch_at = helper.find("let fetchSignal = fetchedMediaResource(", remote_value_at)
+require(remote_value_at >= 0 and remote_cache_at > remote_value_at and remote_fetch_at > remote_cache_at,
+        "remote Before must accept a complete local resource before attempting a network refresh")
+remote_error = helper.split("error: { _ in", 1)[1].split("completed:", 1)[0]
+require("if hasCompleteLocalResource(value)" in remote_error
+        and "fetchNextResource(index + 1)" in remote_error
+        and "abortCapture()" in remote_error,
+        "remote Before must fall back to a completed local copy when reference refresh fails")
 
 # TelegramCore imports AyuGramIOS from both the local and incoming edit paths.
 # The Bazel graph must reflect that dependency, and AyuGramIOS must stay Postbox-only
@@ -226,6 +238,10 @@ for marker in (
     "retryOnError: { _ in true }",
     "maxRetries: 3",
     "postbox.mediaBox.keepResource(id: value.resource.id).start()",
+    "func hasCompleteLocalResource(_ value: AyuGramRequestEditMediaResource) -> Bool",
+    "postbox.mediaBox.completedResourcePath(value.resource)",
+    "if hasCompleteLocalResource(value)",
+    "|> map { _ in hasCompleteLocalResource(value) }",
     "combineLatest(fetchSignals)",
     "resources.map { value -> Signal<Bool, NoError> in",
     "|> mapToSignal { _ -> Signal<Bool, FetchResourceError> in",
@@ -233,6 +249,10 @@ for marker in (
     "return .single(false)",
 ):
     require(marker in request_helper, f"RequestEditMessage prefetch marker {marker!r}")
+local_cache_at = request_helper.find("if hasCompleteLocalResource(value)")
+local_network_fetch_at = request_helper.find("let fetchSignal: Signal<Bool, NoError> = fetchedMediaResource(")
+require(local_cache_at >= 0 and local_network_fetch_at > local_cache_at,
+        "local RequestEdit must reuse a completed MediaBox resource before attempting a network fetch")
 
 request_internal = request_edit[request_helper_end:]
 prepare_call = request_internal.find("let beforeEditPreparation = ayuGramPrepareRequestEditMedia(")
