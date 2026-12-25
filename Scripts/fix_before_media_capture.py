@@ -115,6 +115,12 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         }
 
         let value = resources[index]
+        // Prefer the already-downloaded original. A valid local copy must not
+        // be discarded just because Telegram's refreshable reference has expired.
+        if hasCompleteLocalResource(value) {
+            fetchNextResource(index + 1)
+            return
+        }
         let fetchSignal = fetchedMediaResource(
             mediaBox: mediaBox,
             userLocation: .peer(message.id.peerId),
@@ -134,7 +140,11 @@ helper = r'''private func ayuGramCaptureEditedMessageAfterMediaFetch(
         fetchSignal.startStandalone(
             next: { _ in },
             error: { _ in
-                abortCapture()
+                if hasCompleteLocalResource(value) {
+                    fetchNextResource(index + 1)
+                } else {
+                    abortCapture()
+                }
             },
             completed: {
                 guard hasCompleteLocalResource(value) else {
@@ -585,10 +595,24 @@ private func ayuGramPrepareRequestEditMedia(
         messageID: message.id.id,
         resources: resourceInfos
     )
+    func hasCompleteLocalResource(_ value: AyuGramRequestEditMediaResource) -> Bool {
+        guard let path = postbox.mediaBox.completedResourcePath(value.resource),
+              FileManager.default.fileExists(atPath: path),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = attributes[.size] as? NSNumber else {
+            return false
+        }
+        return size.int64Value > 0
+    }
+
     let retainedResources = resources.map { value in
         postbox.mediaBox.keepResource(id: value.resource.id).start()
     }
     let fetchSignals: [Signal<Bool, NoError>] = resources.map { value -> Signal<Bool, NoError> in
+        // A complete local resource is already a successful prefetch.
+        if hasCompleteLocalResource(value) {
+            return .single(true)
+        }
         let fetchSignal: Signal<Bool, NoError> = fetchedMediaResource(
             mediaBox: postbox.mediaBox,
             userLocation: .peer(message.id.peerId),
@@ -610,6 +634,7 @@ private func ayuGramPrepareRequestEditMedia(
             return .complete()
         }
         |> then(.single(true))
+        |> map { _ in hasCompleteLocalResource(value) }
         |> __CATCH__ { _ -> Signal<Bool, NoError> in
             return .single(false)
         }
