@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # [build-device-ipa] Build the iPhone candidate after cache-first Before validation passes.
+# Regression gate: every archived media resource must be complete before Before publishes mediaPath.
 """Capture the pre-edit media before Telegram replaces the message.
 
 The original Telegram MediaReference is preserved for every resource so the
