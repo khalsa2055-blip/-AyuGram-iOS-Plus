@@ -130,6 +130,12 @@ for marker in (
     "mediaBox.keepResource(id: value.resource.id).start()",
     "func hasCompleteLocalResource(_ value: AyuGramBeforeMediaResource) -> Bool",
     "completedResourcePath(value.resource)",
+    "func hasCompleteArchivedResources(_ firstResourcePath: String, resourceCount: Int) -> Bool",
+    "for index in 0..<resourceCount",
+    'lastPathComponent.hasPrefix("\\(index).")',
+    "fileValues?.isRegularFile == true",
+    "(fileValues?.fileSize ?? 0) > 0",
+    "hasCompleteArchivedResources(archivedPath, resourceCount: resources.count)",
     "if hasCompleteLocalResource(value)",
     "FileManager.default.fileExists(atPath: path)",
     "size.int64Value > 0",
@@ -179,6 +185,9 @@ require(archive_start > finish_function_start
         and finish_call < fetch_start
         and update_start > archive_start,
         "archive and row update must run only after the resource loop reaches its completed state")
+complete_archive_at = helper.find("hasCompleteArchivedResources(archivedPath, resourceCount: resources.count)")
+require(archive_start < complete_archive_at < update_start,
+        "Before must validate every archived media part before publishing its saved path")
 require(release_after_update > update_start,
         "resource pins must remain alive through archive and Postbox update")
 barrier_start = helper.find("postbox.transaction { _ in")
