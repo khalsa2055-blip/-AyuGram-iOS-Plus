@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
+# [build-device-ipa] Validate legacy QuickLook removal before producing device IPAs.
 # [build-device-ipa] Rebuild the native Before viewer for image and video crash regression.
 """Verify the complete Before capture lifecycle, ordering, archive and UI behavior."""
 # [validate-simulator] Run against the exact post-patch Swift source used by the iPhone IPA.
 
 from pathlib import Path
+import re
 
 root = Path("telegram-ios") if Path("telegram-ios").is_dir() else Path(".")
 state_path = root / "submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift"
@@ -53,6 +55,40 @@ require('menu.count("import AVKit") != 1' in ui_patch,
         "Before patch must enforce exactly one AVKit import")
 require('replace_once(menu, "import UIKit\\n"' not in ui_patch,
         "Before AVKit insertion must not require a unique UIKit import")
+require("legacy_preview_controller_pattern" in ui_patch,
+        "Before patch must remove the original QLPreviewController subclass before inserting AVKit")
+require('preview_marker = "private extension DateFormatter {\\n"' in ui_patch,
+        "Before patch must insert its AVKit controller even when no AyuGram-named controller exists")
+
+# Regression fixture: the upstream AyuGram patch used names without the
+# "Media" infix. Both its item helper and controller must be stripped.
+legacy_fixture = """private final class AyuGramOriginalPreviewItem: NSObject, QLPreviewItem {
+    private let url: URL
+    init(url: URL) { self.url = url }
+    var previewItemURL: URL? { url }
+}
+
+private final class AyuGramOriginalPreviewController: QLPreviewController, QLPreviewControllerDataSource {
+    init(url: URL) { super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("legacy") }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+}
+
+private extension DateFormatter {
+}
+"""
+legacy_item_fixture_pattern = re.compile(
+    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \\{.*?^\\}\\n"
+)
+legacy_controller_fixture_pattern = re.compile(
+    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: QLPreviewController, QLPreviewControllerDataSource \\{.*?^\\}\\n"
+)
+clean_fixture = legacy_item_fixture_pattern.sub("", legacy_fixture)
+clean_fixture = legacy_controller_fixture_pattern.sub("", clean_fixture)
+require("QLPreviewItem" not in clean_fixture and "QLPreviewController" not in clean_fixture,
+        "legacy item and controller fixture must both be fully removed")
+require("private extension DateFormatter" in clean_fixture,
+        "QuickLook cleanup must preserve the AVKit insertion anchor")
 
 
 # Capture the exact previous Telegram Message before the Postbox update replaces it.
