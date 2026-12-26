@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# [build-device-ipa] Rebuild and validate the native crash-safe Before preview.
 """Verify the complete Before capture lifecycle, ordering, archive and UI behavior."""
 # [validate-simulator] Run against the exact post-patch Swift source used by the iPhone IPA.
 
