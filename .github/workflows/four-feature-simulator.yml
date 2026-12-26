@@ -29,6 +29,7 @@ on:
     paths:
       - '.github/workflows/four-feature-simulator.yml'
       - '.github/history-menu-smoke.py'
+      - 'Scripts/**'
       - 'patches/**'
       - 'AyuGram/**'
       - 'submodules/**'
