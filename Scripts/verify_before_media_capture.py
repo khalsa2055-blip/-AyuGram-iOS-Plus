@@ -33,12 +33,26 @@ delete = delete_path.read_text(encoding="utf-8")
 request_edit = request_edit_path.read_text(encoding="utf-8")
 telegram_core_build = telegram_core_build_path.read_text(encoding="utf-8")
 ayugram_build = ayugram_build_path.read_text(encoding="utf-8")
-request_edit = request_edit_path.read_text(encoding="utf-8")
+ui_patch_path = root / "../Scripts/apply_four_feature_ui.py"
+if not ui_patch_path.is_file():
+    raise SystemExit(f"Before UI patch script missing: {ui_patch_path}")
+ui_patch = ui_patch_path.read_text(encoding="utf-8")
 
 
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise SystemExit(f"Before verification failed: {message}")
+
+
+# Guard the patch generator itself: the Telegram source can contain multiple
+# UIKit imports, so AVKit insertion must target the first import without a
+# global exactly-one replacement. This prevents the prior pre-build abort.
+require('import_anchor = menu.find("import UIKit\\n")' in ui_patch,
+        "Before AVKit insertion must tolerate repeated UIKit imports")
+require('menu.count("import AVKit") != 1' in ui_patch,
+        "Before patch must enforce exactly one AVKit import")
+require('replace_once(menu, "import UIKit\\n"' not in ui_patch,
+        "Before AVKit insertion must not require a unique UIKit import")
 
 
 # Capture the exact previous Telegram Message before the Postbox update replaces it.
