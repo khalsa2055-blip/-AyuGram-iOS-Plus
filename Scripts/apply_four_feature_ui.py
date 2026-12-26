@@ -66,6 +66,18 @@ menu = menu.replace("import QuickLook\n", "")
 if menu.count("import AVKit") != 1:
     raise SystemExit("Before AVKit import must appear exactly once")
 
+# The original AyuGram patch also declares a standalone QuickLook item. It is
+# no longer used by the UIKit/AVKit viewer; leaving it behind causes a
+# QLPreviewItem-not-found Swift error after removing the QuickLook import.
+legacy_preview_item_pattern = re.compile(
+    r"(?ms)^private final class AyuGramOriginalMediaPreviewItem: NSObject, QLPreviewItem \\{.*?^\\}\\n"
+)
+menu, removed_legacy_preview_items = legacy_preview_item_pattern.subn("", menu)
+if removed_legacy_preview_items > 1:
+    raise SystemExit("Before legacy QuickLook preview item is duplicated")
+if "QLPreviewItem" in menu or "QLPreviewController" in menu:
+    raise SystemExit("Before still contains a legacy QuickLook type after AVKit migration")
+
 preview_class_pattern = re.compile(
     r"private final class AyuGramOriginalMediaPreviewController: [^{]+\{.*?\n\}",
     re.S,
