@@ -78,10 +78,10 @@ private extension DateFormatter {
 }
 """
 legacy_item_fixture_pattern = re.compile(
-    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \\{.*?^\\}\\n"
+    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \{.*?^\}\n"
 )
 legacy_controller_fixture_pattern = re.compile(
-    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: QLPreviewController, QLPreviewControllerDataSource \\{.*?^\\}\\n"
+    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: QLPreviewController, QLPreviewControllerDataSource \{.*?^\}\n"
 )
 clean_fixture = legacy_item_fixture_pattern.sub("", legacy_fixture)
 clean_fixture = legacy_controller_fixture_pattern.sub("", clean_fixture)
