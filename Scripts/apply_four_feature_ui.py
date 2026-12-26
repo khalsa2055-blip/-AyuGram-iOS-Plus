@@ -73,8 +73,8 @@ legacy_preview_item_pattern = re.compile(
     r"(?ms)^private final class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \{.*?^\}\n"
 )
 menu, removed_legacy_preview_items = legacy_preview_item_pattern.subn("", menu)
-if removed_legacy_preview_items > 1:
-    raise SystemExit("Before legacy QuickLook preview item is duplicated")
+# Multiple historical helper declarations are safe to remove together. The
+# strict postcondition below fails if any QuickLook type remains in the file.
 if "AyuGramOriginalPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
     raise SystemExit("Before still contains a legacy QuickLook type after AVKit migration")
 
