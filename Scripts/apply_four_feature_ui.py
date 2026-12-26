@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# [build-device-ipa] Validate the full Before QuickLook-to-AVKit migration on Simulator and iPhone.
 """Apply the two UI surfaces that complete the four-feature AyuGram integration."""
 from pathlib import Path
 import re
