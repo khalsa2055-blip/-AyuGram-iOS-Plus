@@ -447,7 +447,14 @@ for marker in (
     "AyuGramOriginalMediaPreviewController(message: originalMessage)",
     "let previewNavigation = UINavigationController(rootViewController: preview)",
     "previewNavigation.modalPresentationStyle = .fullScreen",
+    "private final class AyuGramOriginalMediaPreviewController: UIViewController",
     "private let message: AyuMessage",
+    "import AVKit",
+    "AVPlayerViewController()",
+    "AVPlayer(url: self.item)",
+    "UIImage(contentsOfFile: self.item.path)",
+    "(attributes[.type] as? FileAttributeType) == .typeRegular",
+    "size.int64Value > 0",
     'title: "حفظ",',
     "#selector(saveOriginalMedia)",
     'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\\(self.message.fakeID)")',
@@ -462,6 +469,10 @@ require("تم حفظ الوسائط الأصلية في AyuGram" in menu and "ت
 require('folderName: "king"' in menu, "Before originals must use saved/king")
 require("AyuGramOriginalMediaPreviewController(url:" not in menu,
         "no Before entry point may bypass the Save-capable preview")
+require("QLPreviewController" not in menu,
+        "Before preview must not use the legacy QuickLook controller that crashes in nested Telegram navigation")
+require("import AVKit" in menu,
+        "Before image/video preview must use the native AVKit viewer")
 
 # Regression guards: do not rewrite deleted capture, Manual Save or the saved/king route.
 require("_internal_captureDeletedMessages(" in delete, "deleted-message capture route remains")
