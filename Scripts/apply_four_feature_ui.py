@@ -55,23 +55,35 @@ elif gallery_new_selector not in menu:
 # real class after the patch rename rather than relying on the fallback class
 # insertion below. Retain the original AyuMessage so Save copies the exact
 # pre-edit revision instead of the currently edited Telegram message.
+# Use a native UIKit/AVKit preview instead of QuickLook. QuickLook's controller
+# lifecycle is not reliable inside Telegram's nested chat/context-menu navigation.
+if "import AVKit" not in menu:
+    menu = replace_once(menu, "import UIKit\n", "import UIKit\nimport AVKit\n", "Before AVKit import")
+menu = menu.replace("import QuickLook\n", "")
+
 preview_class_pattern = re.compile(
-    r"private final class AyuGramOriginalMediaPreviewController: QLPreviewController, QLPreviewControllerDataSource \{.*?\n\}",
+    r"private final class AyuGramOriginalMediaPreviewController: [^{]+\{.*?\n\}",
     re.S,
 )
 preview_class = preview_class_pattern.search(menu)
-preview_class_source = r'''private final class AyuGramOriginalMediaPreviewController: QLPreviewController, QLPreviewControllerDataSource {
-    private let item: AyuGramOriginalMediaPreviewItem
+preview_class_source = r'''private final class AyuGramOriginalMediaPreviewController: UIViewController {
+    private let item: URL
     private let message: AyuMessage
+    private let imageView = UIImageView()
+    private var playerController: AVPlayerViewController?
 
     init?(message: AyuMessage) {
-        guard let path = message.mediaPath, FileManager.default.fileExists(atPath: path) else {
+        guard let path = message.mediaPath, !path.isEmpty,
+              FileManager.default.fileExists(atPath: path),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              (attributes[.type] as? FileAttributeType) == .typeRegular,
+              let size = attributes[.size] as? NSNumber,
+              size.int64Value > 0 else {
             return nil
         }
         self.message = message
-        self.item = AyuGramOriginalMediaPreviewItem(url: URL(fileURLWithPath: path))
+        self.item = URL(fileURLWithPath: path, isDirectory: false)
         super.init(nibName: nil, bundle: nil)
-        self.dataSource = self
         self.navigationItem.title = "Before"
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .close,
@@ -87,13 +99,65 @@ preview_class_source = r'''private final class AyuGramOriginalMediaPreviewContro
     }
 
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
+        return nil
     }
 
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { return 1 }
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        self.view.backgroundColor = .black
 
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
-        return self.item
+        let fileExtension = self.item.pathExtension.lowercased()
+        let mimeType = self.message.mimeType?.lowercased() ?? ""
+        let isVideo = mimeType.hasPrefix("video/")
+            || ["mp4", "mov", "m4v", "avi"].contains(fileExtension)
+
+        if isVideo {
+            let player = AVPlayerViewController()
+            player.player = AVPlayer(url: self.item)
+            player.showsPlaybackControls = true
+            self.addChild(player)
+            self.view.addSubview(player.view)
+            player.view.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                player.view.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor),
+                player.view.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor),
+                player.view.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor),
+                player.view.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor)
+            ])
+            player.didMove(toParent: self)
+            self.playerController = player
+        } else {
+            self.imageView.backgroundColor = .black
+            self.imageView.contentMode = .scaleAspectFit
+            self.imageView.translatesAutoresizingMaskIntoConstraints = false
+            self.view.addSubview(self.imageView)
+            NSLayoutConstraint.activate([
+                self.imageView.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor),
+                self.imageView.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor),
+                self.imageView.topAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.topAnchor),
+                self.imageView.bottomAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.bottomAnchor)
+            ])
+            if let image = UIImage(contentsOfFile: self.item.path) {
+                self.imageView.image = image
+            } else {
+                self.showPreviewError()
+            }
+        }
+    }
+
+    private func showPreviewError() {
+        let label = UILabel()
+        label.text = "تعذر معاينة هذا الملف، لكن يمكنك حفظ النسخة الأصلية."
+        label.textColor = .white
+        label.textAlignment = .center
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        self.view.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.leadingAnchor, constant: 24),
+            label.trailingAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.trailingAnchor, constant: -24),
+            label.centerYAnchor.constraint(equalTo: self.view.safeAreaLayoutGuide.centerYAnchor)
+        ])
     }
 
     @objc private func saveOriginalMedia() {
@@ -111,19 +175,10 @@ preview_class_source = r'''private final class AyuGramOriginalMediaPreviewContro
         self.navigationController?.dismiss(animated: true)
     }
 }'''
+
 if preview_class is None:
-    if "init?(message: AyuMessage)" not in menu:
-        raise SystemExit("Before preview controller declaration was not found")
-elif "init?(message: AyuMessage)" not in preview_class.group(0):
-    menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
-else:
-    for required in (
-        "private let message: AyuMessage",
-        r'AyuGramMediaArchive.saveToSaved(message: self.message, folderName: "king", revisionSuffix: "before-\(self.message.fakeID)")',
-        "#selector(saveOriginalMedia)",
-    ):
-        if required not in preview_class.group(0):
-            raise SystemExit(f"Before preview Save controller is incomplete: {required}")
+    raise SystemExit("Before preview controller declaration was not found")
+menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
 
 # The gallery Before row must also pass its archived AyuMessage into the
 # controller. That keeps both entry points on the exact same Save path.
