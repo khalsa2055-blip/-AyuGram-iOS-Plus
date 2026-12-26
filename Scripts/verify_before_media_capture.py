@@ -490,6 +490,10 @@ require("AyuGramOriginalMediaPreviewItem" not in menu,
         "Before must not leave the unused QuickLook preview-item helper after AVKit migration")
 require("legacy_preview_item_pattern" in ui_patch,
         "Before UI patch must explicitly strip the legacy QuickLook preview-item helper")
+require("legacy_preview_controller_pattern" in ui_patch,
+        "Before UI patch must replace the legacy QuickLook controller declaration")
+require('preview_marker = "private extension DateFormatter {\\n"' in ui_patch,
+        "Before UI patch must insert the AVKit viewer when the original QuickLook class name differs")
 require("import AVKit" in menu,
         "Before image/video preview must use the native AVKit viewer")
 
