@@ -70,7 +70,7 @@ if menu.count("import AVKit") != 1:
 # no longer used by the UIKit/AVKit viewer; leaving it behind causes a
 # QLPreviewItem-not-found Swift error after removing the QuickLook import.
 legacy_preview_item_pattern = re.compile(
-    r"(?ms)^private final class AyuGramOriginalMediaPreviewItem: NSObject, QLPreviewItem \\{.*?^\\}\\n"
+    r"(?ms)^private final class AyuGramOriginalMediaPreviewItem: NSObject, QLPreviewItem \{.*?^\}\n"
 )
 menu, removed_legacy_preview_items = legacy_preview_item_pattern.subn("", menu)
 if removed_legacy_preview_items > 1:
