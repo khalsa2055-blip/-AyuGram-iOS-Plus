@@ -70,12 +70,12 @@ if menu.count("import AVKit") != 1:
 # no longer used by the UIKit/AVKit viewer; leaving it behind causes a
 # QLPreviewItem-not-found Swift error after removing the QuickLook import.
 legacy_preview_item_pattern = re.compile(
-    r"(?ms)^private final class AyuGramOriginalMediaPreviewItem: NSObject, QLPreviewItem \{.*?^\}\n"
+    r"(?ms)^private final class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \{.*?^\}\n"
 )
 menu, removed_legacy_preview_items = legacy_preview_item_pattern.subn("", menu)
 if removed_legacy_preview_items > 1:
     raise SystemExit("Before legacy QuickLook preview item is duplicated")
-if "QLPreviewItem" in menu or "QLPreviewController" in menu:
+if "AyuGramOriginalPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
     raise SystemExit("Before still contains a legacy QuickLook type after AVKit migration")
 
 preview_class_pattern = re.compile(
@@ -198,7 +198,7 @@ if preview_class is None:
 menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
 if menu.count("private final class AyuGramOriginalMediaPreviewController: UIViewController") != 1:
     raise SystemExit("Before AVKit preview controller must exist exactly once")
-if "AyuGramOriginalMediaPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
+if "AyuGramOriginalMediaPreviewItem" in menu or "AyuGramOriginalPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
     raise SystemExit("Before AVKit migration left behind an obsolete QuickLook declaration")
 
 # The gallery Before row must also pass its archived AyuMessage into the
