@@ -484,8 +484,12 @@ require("تم حفظ الوسائط الأصلية في AyuGram" in menu and "ت
 require('folderName: "king"' in menu, "Before originals must use saved/king")
 require("AyuGramOriginalMediaPreviewController(url:" not in menu,
         "no Before entry point may bypass the Save-capable preview")
-require("QLPreviewController" not in menu,
-        "Before preview must not use the legacy QuickLook controller that crashes in nested Telegram navigation")
+require("QLPreviewController" not in menu and "QLPreviewItem" not in menu,
+        "Before preview must remove all legacy QuickLook controller and item types")
+require("AyuGramOriginalMediaPreviewItem" not in menu,
+        "Before must not leave the unused QuickLook preview-item helper after AVKit migration")
+require("legacy_preview_item_pattern" in ui_patch,
+        "Before UI patch must explicitly strip the legacy QuickLook preview-item helper")
 require("import AVKit" in menu,
         "Before image/video preview must use the native AVKit viewer")
 
