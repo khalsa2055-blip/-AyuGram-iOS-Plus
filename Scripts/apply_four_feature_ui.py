@@ -51,15 +51,20 @@ elif gallery_new_selector not in menu:
         raise SystemExit("Before gallery must not skip a failed newest revision and show an older original")
     raise SystemExit("Before gallery latest-revision selector is missing")
 
-# The History patch already supplies the QuickLook controller, so update that
-# real class after the patch rename rather than relying on the fallback class
-# insertion below. Retain the original AyuMessage so Save copies the exact
-# pre-edit revision instead of the currently edited Telegram message.
-# Use a native UIKit/AVKit preview instead of QuickLook. QuickLook's controller
-# lifecycle is not reliable inside Telegram's nested chat/context-menu navigation.
+# The History patch already supplies the original-media preview controller.
+# Replace it with a plain UIKit controller backed by AVKit so Before does not
+# nest QuickLook's own navigation lifecycle inside Telegram's context menu.
+# The base Telegram source may contain more than one UIKit import; insert AVKit
+# at the first real import anchor without assuming that the anchor is unique.
 if "import AVKit" not in menu:
-    menu = replace_once(menu, "import UIKit\n", "import UIKit\nimport AVKit\n", "Before AVKit import")
+    import_anchor = menu.find("import UIKit\n")
+    if import_anchor < 0:
+        raise SystemExit("Before AVKit import anchor is missing")
+    import_end = import_anchor + len("import UIKit\n")
+    menu = menu[:import_end] + "import AVKit\n" + menu[import_end:]
 menu = menu.replace("import QuickLook\n", "")
+if menu.count("import AVKit") != 1:
+    raise SystemExit("Before AVKit import must appear exactly once")
 
 preview_class_pattern = re.compile(
     r"private final class AyuGramOriginalMediaPreviewController: [^{]+\{.*?\n\}",
