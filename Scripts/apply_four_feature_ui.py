@@ -196,6 +196,10 @@ preview_class_source = r'''private final class AyuGramOriginalMediaPreviewContro
 if preview_class is None:
     raise SystemExit("Before preview controller declaration was not found")
 menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
+if menu.count("private final class AyuGramOriginalMediaPreviewController: UIViewController") != 1:
+    raise SystemExit("Before AVKit preview controller must exist exactly once")
+if "AyuGramOriginalMediaPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
+    raise SystemExit("Before AVKit migration left behind an obsolete QuickLook declaration")
 
 # The gallery Before row must also pass its archived AyuMessage into the
 # controller. That keeps both entry points on the exact same Save path.
