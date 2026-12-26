@@ -66,21 +66,23 @@ menu = menu.replace("import QuickLook\n", "")
 if menu.count("import AVKit") != 1:
     raise SystemExit("Before AVKit import must appear exactly once")
 
-# The original AyuGram patch also declares a standalone QuickLook item. It is
-# no longer used by the UIKit/AVKit viewer; leaving it behind causes a
-# QLPreviewItem-not-found Swift error after removing the QuickLook import.
+# The AyuGram patch may contain both a QuickLook item helper and a
+# QLPreviewController subclass with historical names. Remove these declarations
+# before installing the single AVKit-backed controller below.
 legacy_preview_item_pattern = re.compile(
-    r"(?ms)^private final class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \{.*?^\}\n"
+    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: NSObject, QLPreviewItem \{.*?^\}\n"
 )
 menu, removed_legacy_preview_items = legacy_preview_item_pattern.subn("", menu)
-# Multiple historical helper declarations are safe to remove together. The
-# strict postcondition below fails if any QuickLook type remains in the file.
-if "AyuGramOriginalPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
+legacy_preview_controller_pattern = re.compile(
+    r"(?ms)^private (?:final )?class [A-Za-z_][A-Za-z0-9_]*: QLPreviewController, QLPreviewControllerDataSource \{.*?^\}\n"
+)
+menu, removed_legacy_preview_controllers = legacy_preview_controller_pattern.subn("", menu)
+# Any surviving QuickLook type indicates that the replacement is incomplete.
+if "QLPreviewItem" in menu or "QLPreviewController" in menu or "AyuGramOriginalPreviewItem" in menu:
     raise SystemExit("Before still contains a legacy QuickLook type after AVKit migration")
 
 preview_class_pattern = re.compile(
-    r"private final class AyuGramOriginalMediaPreviewController: [^{]+\{.*?\n\}",
-    re.S,
+    r"(?ms)^private final class AyuGramOriginalMediaPreviewController: UIViewController \{.*?^\}\n"
 )
 preview_class = preview_class_pattern.search(menu)
 preview_class_source = r'''private final class AyuGramOriginalMediaPreviewController: UIViewController {
@@ -194,8 +196,15 @@ preview_class_source = r'''private final class AyuGramOriginalMediaPreviewContro
 }'''
 
 if preview_class is None:
-    raise SystemExit("Before preview controller declaration was not found")
-menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
+    preview_marker = "private extension DateFormatter {\n"
+    menu = replace_once(
+        menu,
+        preview_marker,
+        preview_class_source + "\n" + preview_marker,
+        "Before AVKit preview controller insertion"
+    )
+else:
+    menu = menu[:preview_class.start()] + preview_class_source + menu[preview_class.end():]
 if menu.count("private final class AyuGramOriginalMediaPreviewController: UIViewController") != 1:
     raise SystemExit("Before AVKit preview controller must exist exactly once")
 if "AyuGramOriginalMediaPreviewItem" in menu or "AyuGramOriginalPreviewItem" in menu or "QLPreviewItem" in menu or "QLPreviewController" in menu:
@@ -218,8 +227,13 @@ if gallery_call_start is not None:
         raise SystemExit("Gallery Before preview presentation anchor is missing")
     call_end += len(gallery_old_call_end)
     old_call = menu[call_start:call_end]
-    if "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))" not in old_call:
-        raise SystemExit("Gallery Before action does not use the expected legacy URL preview initializer")
+    if not any(
+        marker in old_call for marker in (
+            "AyuGramOriginalPreviewController(url: URL(fileURLWithPath: originalPath))",
+            "AyuGramOriginalMediaPreviewController(url: URL(fileURLWithPath: originalPath))",
+        )
+    ):
+        raise SystemExit("Gallery Before action does not use a recognized legacy URL preview initializer")
     gallery_preview_replacement = r'''guard let originalMessage = savedRevisions.first,
                               let originalPath = originalMessage.mediaPath,
                               FileManager.default.fileExists(atPath: originalPath),
